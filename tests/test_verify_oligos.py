@@ -122,6 +122,24 @@ def test_an_extra_base_reads_as_a_one_edit_near_match():
     assert "GGATCACTCGGTTCGAGGTG" in note
 
 
+PROBE27 = "ACGTTGCAAGCTTGACCGATGCATCGA"  # invented, 27 bases
+
+
+@pytest.mark.parametrize("marker", ["/ZEN/", "[BHQ1]", "/iBHQ-1/"])
+def test_an_in_sequence_probe_marker_joins_the_run(marker):
+    """A double-quenched probe prints its internal quencher inside the sequence."""
+    paper = f"The probe was Probe, 5' label to 3' label: {PROBE27[:9]}{marker}{PROBE27[9:]}; used in each reaction."
+    text = printed_mod.normalise_notation(paper)
+    assert PROBE27 in printed_mod.printed_oligos(text)
+    verdict, note = vo.check(PROBE27, text, vo.printed_oligos(text), 4)
+    assert verdict == "exact", (verdict, note)
+
+
+def test_text_without_a_marker_is_unchanged():
+    paper = "Primers and/or probes [12] were used (see Table 1/2); ACGTTGCAAGCTTGACCGATGCATCGA."
+    assert printed_mod.normalise_notation(paper) == paper
+
+
 def test_inosine_matches_the_registry_n():
     """Papers print inosine as I; the registry stores it as N in `seq`.
 

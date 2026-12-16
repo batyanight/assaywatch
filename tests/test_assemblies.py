@@ -13,6 +13,7 @@ import random
 import zipfile
 from collections import Counter
 from datetime import date
+from pathlib import Path
 
 import pytest
 from test_score import ASSAYS, CFG, RECORDS
@@ -70,6 +71,7 @@ class FakeDatasets:
                         },
                         "organism": {
                             "organism_name": m.organism,
+                            "tax_id": m.taxid,
                             "infraspecific_names": {"strain": m.strain},
                         },
                     }
@@ -91,7 +93,7 @@ class FakeDatasets:
 
 
 def meta(i, day):
-    return AssemblyMeta(f"GCA_{i:09d}.1", day, "2010", "Complete Genome", "Testus coli", f"S{i}")
+    return AssemblyMeta(f"GCA_{i:09d}.1", day, "2010", "Complete Genome", "Testus coli", f"S{i}", 5000 + i)
 
 
 def test_listing_follows_page_tokens_to_the_end():
@@ -411,3 +413,26 @@ def test_the_metadata_carries_the_collection_date_as_its_own_column(cfg, tmp_pat
         rows = list(csv.DictReader(fh, delimiter="\t"))
     assert rows and all(r["collected"] == "2010" for r in rows)
     assert all("collected 2010" in r["title"] for r in rows)  # the title keeps it too, for older readers
+
+
+def test_the_metadata_carries_each_assemblys_taxid_and_the_guard_needs_no_sidecar(cfg, tmp_path):
+    """asm archives had no taxid column (assaywatch#30). A fresh one carries it, per assembly,
+    so read_taxid_backfill does not demand the sidecar the Air did not have on 2026-11-15."""
+    from assaywatch.lineage import read_taxid_backfill
+
+    metas = [meta(i, f"20{18 + i % 4}-03-0{1 + i % 5}") for i in range(3)]
+    genomes = {m.accession: _bd_genome(i) for i, m in enumerate(metas)}
+    run = retrieve_assemblies(
+        109871,
+        cfg,
+        FakeDatasets(metas, genomes),
+        pairs=_pairs(ASSAYS[BD]),
+        assays=[BD],
+        run_date="2026-10-04",
+    )
+    with gzip.open(run.metadata, "rt") as fh:
+        rows = list(csv.DictReader(fh, delimiter="\t"))
+    assert {r["accession"]: r["taxid"] for r in rows} == {m.accession: str(m.taxid) for m in metas}
+    retrieved = Path(run.metadata).parents[2]
+    assert not list(retrieved.glob(".meta.taxid.backfill*"))
+    assert read_taxid_backfill({}, retrieved) == {}
