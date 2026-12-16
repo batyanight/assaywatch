@@ -63,9 +63,9 @@ at origin/main 295f148. Every statement about the papers is read from the PMC fu
   (stated in the `score_primer` docstring).
 - Identity: `mispair_penalty` multiplies a 3'-window mismatch's penalty by the
   primer:template mispair. The table ships empty, so identity is not scored.
-- Deletions and insertions: not scored as such by the position model; the matcher
-  produces substitution mismatches only (not verified in this entry; check `match.py`
-  before relying on this).
+- Deletions and insertions: not modelled. `match.py` searches ungapped positions only and
+  says a primer site with an indel "is not a working primer site" (read at its header),
+  so an indel hides the site rather than scoring it.
 - Degeneracy and ambiguity: never penalised. Ambiguous record bases are `unknown`.
 - Temperature, concentrations, chemistry: `--thermo` computes a duplex deltaTm as an
   option; the default call does not use it. No term for protocol, master mix, MGB
@@ -83,7 +83,7 @@ at origin/main 295f148. Every statement about the papers is read from the PMC fu
 | 3'-terminal | Not a rule; a feature | Not read | Hard fail |
 | Mismatch count | Percent of oligo mismatched, count near 3' | Percent identity | Linear sum, no clustering term |
 | Probe | Percent substitution, deletions, Tm | Included in identity | Central-third weight, no Tm in default |
-| Indels | Deletions are features; non-SNP worse than SNP (mean delta Ct 4.4 vs 2.0 on primers) | Included | Not scored in the position model (verify) |
+| Indels | Deletions are features; non-SNP worse than SNP (mean delta Ct 4.4 vs 2.0 on primers) | Included | Not modelled; ungapped search only |
 | Identity of the mispair | Absent, authors flag it as missing | Reported as important | Coded, table empty |
 | Tm / thermodynamics | Tm_GC difference, top-3 feature | deltaTm reliable | Optional `--thermo`, off by default |
 | Protocol dependence | Declared, one protocol | Declared | None modelled |
@@ -93,11 +93,13 @@ Where they disagree on the same input:
 - A single 3'-terminal mismatch of a near-neutral mispair (G:T, T:T): AssayWatch fails it
   (identity table empty, so the terminal rule fires). Knight's feature set cannot tell it
   from a lethal one either, but Otwell and Knight both report many mismatches tolerated.
-- Two mismatches spread one per oligo (total 3.0 under `budget` on a 3' hit each would exceed
-  1.0): `budget` sums them, which the code itself calls biologically wrong for serial gates.
+- Mismatches spread one per oligo (for example one outer-probe and one 5' primer mismatch,
+  total 1.5, `reduced`): `budget` sums across oligos, which the code itself calls wrong
+  for serial gates.
 - A probe-only SNP: Knight measured mean delta Ct 0.73 and 0/48 Probe-SNP templates above
-  delta Ct 5 (1/48 above 3). AssayWatch's probe weight can still push a call to `reduced`.
-  Check against the `probe_*` values in config before saying how often.
+  delta Ct 5 (1/48 above 3). a single probe mismatch costs 1.0 (outer) or 2.0 (central) in config, so a central
+  one lands in `reduced`. Knight's measured probe SNPs rarely shift Ct by more than 3,
+  so `reduced` is conservative there.
 - A multi-nucleotide or deletion mutation: Knight finds these much worse; AssayWatch's
   model has no separate term.
 
@@ -145,5 +147,6 @@ weight, so only an external Ct dataset like Knight's can.
 - Obtain Knight Supplementary Files 1 and 2 and confirm they are downloadable and usable.
 - Run score.py on the 228 templates and report a confusion table and delta Ct against
   penalty. Read-only, no scoring change.
-- Check whether the matcher scores indels and multi-nucleotide changes.
+- Decide whether indels in a binding site should be scored rather than hidden, given Knight's
+  finding that non-SNP changes are the worst class (a design question, not a code change here).
 - Read Otwell's results tables and extract per-template results for the same comparison.
