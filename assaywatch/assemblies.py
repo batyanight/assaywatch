@@ -92,6 +92,7 @@ class AssemblyMeta:
     level: str
     organism: str
     strain: str
+    taxid: int = 0  # the organism's own taxid from the Datasets report; 0 when the report gives none
 
     @property
     def year(self) -> int:
@@ -162,6 +163,7 @@ def _report_page(
                 info.get("assembly_level") or "",
                 org.get("organism_name") or "",
                 (org.get("infraspecific_names") or {}).get("strain") or "",
+                int(org.get("tax_id") or 0),
             )
         )
     return out, doc.get("next_page_token") or None
@@ -442,7 +444,7 @@ def retrieve_assemblies(
             # `collected` is the BioSample collection date as given (a full date, a year, a
             # range or "missing"); the lens that reads it keeps only the year
             # (metadata.collection_year). The title keeps the same text for older readers.
-            mh.write("uid\taccession\tcreated\tupdated\tlength\ttitle\tcollected\n")
+            mh.write("uid\taccession\tcreated\tupdated\tlength\ttitle\tcollected\ttaxid\n")
             for acc, contigs in iter_genomes(fetch, list(by_acc), int(a.get("batch", 10))):
                 m = by_acc[acc]
                 if not contigs:
@@ -459,7 +461,8 @@ def retrieve_assemblies(
                 collected = m.collection_date or "missing"
                 title = f"{m.organism} {m.strain}; {m.level}; {n_win} loci; collected {collected}"
                 mh.write(
-                    f"{acc}\t{acc}\t{m.release_date}\t{m.release_date}\t{len(seq)}\t{title}\t{m.collection_date}\n"
+                    f"{acc}\t{acc}\t{m.release_date}\t{m.release_date}\t{len(seq)}\t{title}"
+                    f"\t{m.collection_date}\t{m.taxid or ''}\n"
                 )
     except BaseException:
         fasta_tmp.unlink(missing_ok=True)

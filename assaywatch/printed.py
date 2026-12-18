@@ -61,6 +61,16 @@ _IUPAC_NOT_I = "ACGTURYSWKMBDHVNacgturyswkmbdhvn"
 NI_POSITION = re.compile(rf"[(\[]\s*(?:[{_IUPAC_NOT_I}]\s*/\s*[Ii]|[Ii]\s*/\s*[{_IUPAC_NOT_I}])\s*[)\]]")
 
 
+# An internal modification marker printed inside a probe: `/ZEN/`, `/iBHQ-1/`, `[BHQ1]`. It
+# splits the run and, for ZEN, leaves an N behind once `check` strips non-IUPAC characters.
+# Only a marker with a base letter on each side is taken, and it must start with a capital
+# (or `i` then a capital) and hold no space, so "and/or" and a citation like "[12]" stay.
+_BASE = "ACGTURYSWKMBDHVNacgturyswkmbdhvn"
+MODIFICATION_MARKER = re.compile(
+    rf"(?<=[{_BASE}])\s?(?:/i?[A-Z][A-Za-z0-9-]{{1,10}}/|\[i?[A-Z][A-Za-z0-9-]{{1,10}}\])\s?(?=[{_BASE}])"
+)
+
+
 def printed_oligos(text: str, min_len: int = PRINTED_MIN_LEN, max_len: int = 60) -> list[str]:
     """Every oligo-like sequence a paper prints, with codon grouping undone.
 
@@ -201,7 +211,7 @@ def normalise_notation(text: str) -> str:
     pairs with any base, so the union of the two is N. So nothing is lost by
     resolving every form to N here.
     """
-    return NI_POSITION.sub("N", text)
+    return MODIFICATION_MARKER.sub("", NI_POSITION.sub("N", text))
 
 
 def file_text(path: Path) -> str:
