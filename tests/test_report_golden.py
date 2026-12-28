@@ -33,6 +33,9 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures"
 GOLDEN_MD = FIXTURES / "report-golden.md"
 GOLDEN_HTML = FIXTURES / "report-golden.html"
+GOLDEN_UNREVIEWED_MD = FIXTURES / "report-golden-unreviewed.md"
+GOLDEN_UNREVIEWED_HTML = FIXTURES / "report-golden-unreviewed.html"
+UNREVIEWED = "Unreviewed: literature-mined, not checked by a curator"
 
 #: The three fixture entries, with a deposit history each that exercises a different
 #: verdict: Encephalitozoon declines sharply, Aparavirus holds, and the Enterovirus round
@@ -76,7 +79,7 @@ def _inputs(tmp_path: Path) -> tuple[Path, Path]:
     return calls_path, retrieved
 
 
-def _render(tmp_path: Path) -> tuple[str, str]:
+def _render(tmp_path: Path, tier: str | None = None) -> tuple[str, str]:
     calls_path, retrieved = _inputs(tmp_path)
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
     # `lineage.taxid_backfill` names a gitignored file under data/retrieved. Left alone, the
@@ -86,6 +89,8 @@ def _render(tmp_path: Path) -> tuple[str, str]:
     with gzip.open(backfill, "wt") as fh:
         fh.write("accession\ttaxid\nZZ99999\t9\n")
     cfg["lineage"]["taxid_backfill"] = str(backfill)
+    if tier is not None:
+        cfg["tier"] = tier
     md, page, _drifts, _nests = build(
         calls_path,
         FIXTURES / "registry",
@@ -115,3 +120,30 @@ def test_the_render_does_not_depend_on_where_it_ran(tmp_path):
     first = _render(tmp_path / "one")
     second = _render(tmp_path / "two")
     assert first == second
+
+
+def test_the_unreviewed_tier_renders_the_same_bytes_as_its_committed_fixture(tmp_path):
+    """The tier variant: a literature-mined run, labelled in the title and on every assay row."""
+    md, page = _render(tmp_path, tier="unreviewed")
+    if os.environ.get("UPDATE_GOLDEN"):
+        GOLDEN_UNREVIEWED_MD.write_text(md)
+        GOLDEN_UNREVIEWED_HTML.write_text(page)
+        pytest.skip("golden fixtures rewritten")
+    hint = "\n\nRead the diff; if it is meant, UPDATE_GOLDEN=1 pytest tests/test_report_golden.py"
+    assert md == GOLDEN_UNREVIEWED_MD.read_text(), "unreviewed report.md changed" + hint
+    assert page == GOLDEN_UNREVIEWED_HTML.read_text(), "unreviewed report.html changed" + hint
+
+
+def test_the_unreviewed_label_is_in_the_title_and_on_every_assay_row(tmp_path):
+    md, page = _render(tmp_path, tier="unreviewed")
+    assert UNREVIEWED in md.splitlines()[0]
+    assert UNREVIEWED in page.split("<h1>")[1].split("</h1>")[0]
+    status_rows = [ln for ln in md.splitlines() if ln.startswith("| `") and ln.count("|") >= 10]
+    assert status_rows, "the fixture should produce status-table rows"
+    assert all(UNREVIEWED in ln for ln in status_rows)
+
+
+def test_the_registry_tier_carries_no_label(tmp_path):
+    for tier in (None, "registry"):
+        md, page = _render(tmp_path / str(tier), tier=tier)
+        assert "Unreviewed" not in md and "Unreviewed" not in page

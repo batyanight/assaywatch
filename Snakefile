@@ -279,7 +279,8 @@ _REPORT_PARAMS = {
     "code": _package_hash(*source_names("report")),
     # "lineage": the per-lineage check (min_records_per_lineage, sublineage chains)
     # can override a verdict, so the report depends on it too.
-    "inputs": _registry_and_config_hash("drift", "degeneracy", "scoring", "amplicon", "lineage"),
+    # "tier": the report prints the tier label, so a changed tier changes its bytes.
+    "inputs": _registry_and_config_hash("drift", "degeneracy", "scoring", "amplicon", "lineage", "tier"),
 }
 _DEGENERACY_PARAMS = {
     "code": _package_hash(*source_names("degeneracy")),

@@ -599,6 +599,15 @@ def nested_section(
 # CONTENT is decided once.
 
 
+#: What a report of the `unreviewed` tier says about itself, in its title and on every assay row.
+UNREVIEWED_LABEL = "Unreviewed: literature-mined, not checked by a curator"
+
+
+def tier_label(cfg: dict[str, Any] | None) -> str:
+    """The label for this run's tier; empty for the curated registry, so its bytes do not move."""
+    return UNREVIEWED_LABEL if (cfg or {}).get("tier") == "unreviewed" else ""
+
+
 @dataclass(frozen=True)
 class StatusRow:
     """One assay in one status table. Values, not text."""
@@ -625,6 +634,15 @@ class HeldOutRow:
     assay_name: str
     entry: str
     reasons: tuple[tuple[str, str], ...]  # (flag, note) in the order the entry gives
+
+
+def _labelled_reasons(
+    why: tuple[tuple[str, str], ...], cfg: dict[str, Any] | None
+) -> tuple[tuple[str, str], ...]:
+    """Held-out reasons with the tier label on the first, so the assay's row carries it once."""
+    if not tier_label(cfg) or not why:
+        return why
+    return ((why[0][0], _labelled(why[0][1], cfg)), *why[1:])
 
 
 def map_is_withheld(assay: Assay | None) -> bool:
@@ -887,6 +905,7 @@ class ReportModel:
     n_nests: int = 0
     nest_counts: list[tuple[str, int]] = field(default_factory=list)
     nest_sections: list[tuple[str, list[StatusRow]]] = field(default_factory=list)
+    tier_label: str = ""
 
 
 def collection_lens_rows(
@@ -1442,6 +1461,12 @@ def _duplication_cell(a: AssayDrift) -> str:
     return "fails: " + ",".join(a.cluster_failures)
 
 
+def _labelled(note: str, cfg: dict[str, Any] | None) -> str:
+    """`note` with the tier label in front, when the tier has one."""
+    label = tier_label(cfg)
+    return f"{label}. {note}" if label and note else (label or note)
+
+
 def _status_row(
     a: AssayDrift, assays: dict[str, Assay], twins: dict[str, list[str]], cfg: dict[str, Any] | None
 ) -> StatusRow:
@@ -1458,7 +1483,7 @@ def _status_row(
         baseline=(a.baseline_fraction, a.baseline_evaluable) if a.baseline_evaluable else None,
         degeneracy=(deg.total_fold, deg.tier(cfg)) if deg else None,
         duplication=_duplication_cell(a),
-        note=_note_for(a, twins, assay),
+        note=_labelled(_note_for(a, twins, assay), cfg),
         drift=a,
     )
 
@@ -1628,7 +1653,7 @@ def build_model(
             assay_id=aid,
             assay_name=(assays[aid].name if aid in assays else ""),
             entry=(assays[aid].status.value if aid in assays else "?"),
-            reasons=why,
+            reasons=_labelled_reasons(why, cfg),
         )
         for aid, why in sorted(held.values())
     ]
@@ -1671,6 +1696,7 @@ def build_model(
         ]
         nest_counts = [(s, len(rows)) for s, rows in nest_sections]
     return ReportModel(
+        tier_label=tier_label(cfg),
         nest_sections=nest_sections,
         nest_counts=nest_counts,
         n_nests=sum(n for _, n in nest_counts),
@@ -1832,7 +1858,7 @@ def _plain_summary(m: ReportModel) -> list[str]:
 
 
 def markdown_from(m: ReportModel, assays: dict[str, Assay], cfg: dict[str, Any] | None = None) -> str:
-    out = [f"# AssayWatch report — {m.run_date}", ""]
+    out = [f"# AssayWatch report — {m.run_date}" + (f" ({m.tier_label})" if m.tier_label else ""), ""]
     counts = ", ".join(f"{n} {s}" for s, n in m.counts)
     held = (
         f" {len(m.held_out)} further screened assays are not scoreable and carry no status."
@@ -2283,11 +2309,12 @@ def _md_code(text: str) -> str:
 
 def html_from(m: ReportModel, figures: dict[str, str] | None = None) -> str:
     e = html.escape
+    tier_suffix = e(f" ({m.tier_label})") if m.tier_label else ""
     parts = [
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width, initial-scale=1'>",
-        f"<title>AssayWatch — {e(m.run_date)}</title><style>{CSS}</style></head><body>",
-        f"<h1>AssayWatch report</h1><p class='muted'>{e(m.run_date)}</p>",
+        f"<title>AssayWatch — {e(m.run_date)}{tier_suffix}</title><style>{CSS}</style></head><body>",
+        f"<h1>AssayWatch report{tier_suffix}</h1><p class='muted'>{e(m.run_date)}</p>",
         f"<p class='lead'>{e(m.registry_line)}</p>",
         (f"<p class='muted'>{e(m.freshness_line)}</p>" if m.freshness_line else ""),
         "<p class='lead'>Detected means predicted to amplify. The denominator is evaluable "
