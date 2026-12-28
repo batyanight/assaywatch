@@ -127,8 +127,14 @@ def test_validate_refuses_a_tier_draft_in_registry_mode_but_takes_it_as_pending(
 
 
 def test_out_is_compared_by_identity_not_spelling(tmp_path):
-    """APFS is case-insensitive: `Registry` and `PENDING/x` are the live directories."""
+    """APFS is case-insensitive: `Registry` and `PENDING/x` are the live directories.
+
+    On a case-sensitive filesystem (Linux CI) `Registry` is a different directory,
+    so writing there is not writing into registry/ and there is nothing to refuse.
+    """
     root = Path(import_tier.__file__).resolve().parents[1]
+    if not (root / "REGISTRY").exists():
+        pytest.skip("case-sensitive filesystem: other spellings are other directories")
     src = tsv(tmp_path, GOOD)
     for spelled in (root / "Registry", root / "PENDING" / "x", root / "pending" / ".." / "Registry"):
         with pytest.raises(SystemExit):
