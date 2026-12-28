@@ -90,7 +90,9 @@ def _inputs(tmp_path: Path, footprints: bool = False) -> tuple[Path, Path]:
     return calls_path, retrieved
 
 
-def _render(tmp_path: Path, tier: str | None = None, footprints: bool = False) -> tuple[str, str]:
+def _render(
+    tmp_path: Path, tier: str | None = None, footprints: bool = False, registry: Path = FIXTURES / "registry"
+) -> tuple[str, str]:
     calls_path, retrieved = _inputs(tmp_path, footprints)
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
     # `lineage.taxid_backfill` names a gitignored file under data/retrieved. Left alone, the
@@ -104,7 +106,7 @@ def _render(tmp_path: Path, tier: str | None = None, footprints: bool = False) -
         cfg["tier"] = tier
     md, page, _drifts, _nests = build(
         calls_path,
-        FIXTURES / "registry",
+        registry,
         retrieved,
         cfg,
         run_date="2026-11-01",
@@ -152,6 +154,45 @@ def test_the_unreviewed_label_is_in_the_title_and_on_every_assay_row(tmp_path):
     status_rows = [ln for ln in md.splitlines() if ln.startswith("| `") and ln.count("|") >= 10]
     assert status_rows, "the fixture should produce status-table rows"
     assert all(UNREVIEWED in ln for ln in status_rows)
+
+
+def _mined_registry(tmp_path: Path, extra_flag: str | None = None) -> Path:
+    """The fixture entries as `import-tier` writes them: draft, flagged `literature_mined`."""
+    out = tmp_path / "tier"
+    out.mkdir()
+    for src in (FIXTURES / "registry").glob("*.yaml"):
+        doc = yaml.safe_load(src.read_text())
+        doc["status"] = "draft"
+        doc["needs_review"] = [{"flag": "literature_mined", "note": "Mined from the literature by a script."}]
+        if extra_flag:
+            doc["needs_review"].append({"flag": extra_flag, "note": "A second, real question."})
+        (out / src.name).write_text(yaml.safe_dump(doc, sort_keys=False))
+    return out
+
+
+def test_literature_mined_entries_are_scored_and_labelled_in_the_unreviewed_tier(tmp_path):
+    """Batya, 2026-12-28 (#41): the tier's point is a status for each mined set. The flag keeps
+    an entry out of registry/; it does not withhold its status. Pilot #44 showed every tier
+    entry as "not scoreable" before this."""
+    md, _page = _render(tmp_path, tier="unreviewed", footprints=True, registry=_mined_registry(tmp_path))
+    assert "## Not scoreable" not in md
+    status_rows = [ln for ln in md.splitlines() if ln.startswith("| `") and ln.count("|") >= 10]
+    assert len(status_rows) >= 2
+    assert all(UNREVIEWED in ln for ln in status_rows)
+
+
+def test_mined_entries_in_a_run_with_no_tier_label_are_refused(tmp_path):
+    """A hand-run report on a mined folder without `tier: unreviewed` would score the
+    entries with no label; the Snakefile's validate rule never sees that path."""
+    with pytest.raises(SystemExit, match="literature_mined"):
+        _render(tmp_path, tier=None, footprints=True, registry=_mined_registry(tmp_path))
+
+
+def test_another_open_flag_still_withholds_a_tier_entrys_status(tmp_path):
+    md, _page = _render(
+        tmp_path, tier="unreviewed", footprints=True, registry=_mined_registry(tmp_path, "do_not_use")
+    )
+    assert "## Not scoreable" in md and "do_not_use" in md
 
 
 def test_the_registry_tier_carries_no_label(tmp_path):

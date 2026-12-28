@@ -44,7 +44,7 @@ word for a concept.
 
 **pending entry** — an assay YAML waiting for a verified DOI; it sits in `pending/`, is never screened, and is checked with `python -m assaywatch.validate pending --pending` (`CLAUDE.md`).
 
-**literature_mined** — open review flag on a draft entry written by `assaywatch import-tier` from a LitWatch tier export: a script read the oligos and size from a paper's text and a person has not yet checked them against its table (`review.py`, `import_tier.py`).
+**literature_mined** — open review flag on a draft entry written by `assaywatch import-tier` from a LitWatch tier export: a script read the oligos and size from a paper's text and a person has not yet checked them against its table. Open, so it keeps the entry out of `registry/`, but it does not withhold a status: an unreviewed-tier report scores the entry and labels its row (`report._SCORED_THOUGH_OPEN`; Batya, 2026-12-28, #41) (`review.py`, `import_tier.py`).
 
 **review flag (needs_review)** — a controlled-vocabulary tag on an entry that can be filtered on, e.g. `oligos_read_from_figure`, `not_screenable`, `thin_evidence`; the specifics of one case go in prose, not the flag (`review.py`).
 
