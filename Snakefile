@@ -55,6 +55,7 @@ from assaywatch.timing import (
 from assaywatch.settings import Settings
 from assaywatch.signature import screen_key
 from assaywatch.triggers import source_names
+from assaywatch.registry import _mined_blocks
 from assaywatch.validate import iter_files, load_assay, not_live_because
 
 configfile: "config.yaml"
@@ -138,8 +139,14 @@ THERMO = str(config.get("thermo", False)).lower() in ("1", "true", "yes")
 
 # Only an assay with a verified DOI goes live. The validator enforces this in CI and
 # pre-commit; checking here as well means a hand-edited registry cannot be screened.
+#
+# A literature-mined entry is refused when the run is on the registry tier, and screened
+# when `tier=unreviewed` (the tier run over local/tier/).
+_TIER = config.get("tier", "registry")
 _not_live = [
-    f"{p.name}: {why}" for p in iter_files(Path(REGISTRY)) if (why := not_live_because(load_assay(p)))
+    f"{p.name}: {why}"
+    for p in iter_files(Path(REGISTRY))
+    if (why := not_live_because(load_assay(p)) or _mined_blocks(load_assay(p), _TIER))
 ]
 if _not_live:
     raise SystemExit("registry entries without a verified DOI:\n  " + "\n  ".join(_not_live))

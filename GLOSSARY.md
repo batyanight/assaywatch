@@ -44,6 +44,8 @@ word for a concept.
 
 **pending entry** — an assay YAML waiting for a verified DOI; it sits in `pending/`, is never screened, and is checked with `python -m assaywatch.validate pending --pending` (`CLAUDE.md`).
 
+**literature_mined** — open review flag on a draft entry written by `assaywatch import-tier` from a LitWatch tier export: a script read the oligos and size from a paper's text and a person has not yet checked them against its table (`review.py`, `import_tier.py`).
+
 **review flag (needs_review)** — a controlled-vocabulary tag on an entry that can be filtered on, e.g. `oligos_read_from_figure`, `not_screenable`, `thin_evidence`; the specifics of one case go in prose, not the flag (`review.py`).
 
 **nested protocol** — a nested or semi-nested protocol, stored as one entry per round, each screened as an independent assay and then cross-warned (`nested.py`).
