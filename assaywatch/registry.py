@@ -100,8 +100,18 @@ def not_live_because(assay: Assay) -> str | None:
         return "no citation.doi; an assay without a published source belongs in pending/"
     if not assay.citation.doi_verified:
         return "citation.doi_verified is false; run scripts/resolve_citations.py, or move it to pending/"
-    if any(item.flag.value == "literature_mined" for item in assay.needs_review or []):
-        # In a tier entry doi_verified only says Crossref resolves the DOI LitWatch gave.
+    return None
+
+
+def _mined_blocks(assay: Assay, tier: str) -> str | None:
+    """Why a literature-mined entry may not be screened in `tier`, or None.
+
+    Kept apart from `not_live_because` on purpose: every stage of a tier run loads its
+    entries through that DOI rule, and the unreviewed tier is where mined entries are
+    screened. In the `registry` tier, `doi_verified` on a mined entry only says Crossref
+    resolves the DOI LitWatch gave, so the flag is what keeps it out until it is curated.
+    """
+    if tier == "registry" and any(item.flag.value == "literature_mined" for item in assay.needs_review or []):
         return "carries the literature_mined flag; curate it (assaywatch curate) and remove the flag first"
     return None
 

@@ -133,7 +133,9 @@ def main(argv: list[str] | None = None) -> int:
                     "cite the paper instead"
                 )
                 continue
-            if not args.pending and (why := not_live_because(assay)):
+            if not args.pending and (
+                why := not_live_because(assay) or registry._mined_blocks(assay, "registry")
+            ):
                 failures.append(f"{path.name}: {why}")
                 continue
             by_status[assay.status.value] += 1
