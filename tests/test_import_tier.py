@@ -114,3 +114,44 @@ def test_refuses_the_live_and_pending_directories(tmp_path, sub):
 
 def test_the_stage_is_registered():
     assert cli.resolve("import-tier") == "assaywatch.import_tier"
+
+
+def test_validate_refuses_a_tier_draft_in_registry_mode_but_takes_it_as_pending(tmp_path, capsys):
+    from assaywatch import validate
+
+    out = tmp_path / "tier"
+    import_tier.import_tier(tsv(tmp_path, GOOD), out, email="x@example.org", get=Crossref())
+    assert validate.main([str(out)]) != 0
+    assert "literature_mined" in capsys.readouterr().out
+    assert validate.main([str(out), "--pending"]) == 0
+
+
+def test_out_is_compared_by_identity_not_spelling(tmp_path):
+    """APFS is case-insensitive: `Registry` and `PENDING/x` are the live directories."""
+    root = Path(import_tier.__file__).resolve().parents[1]
+    src = tsv(tmp_path, GOOD)
+    for spelled in (root / "Registry", root / "PENDING" / "x", root / "pending" / ".." / "Registry"):
+        with pytest.raises(SystemExit):
+            import_tier.main([str(src), "--out", str(spelled), "--email", "x@example.org"])
+
+
+def test_a_symlink_into_registry_is_refused(tmp_path):
+    root = Path(import_tier.__file__).resolve().parents[1]
+    link = tmp_path / "link"
+    link.symlink_to(root / "registry")
+    src = tsv(tmp_path, GOOD)
+    with pytest.raises(SystemExit):
+        import_tier.main([str(src), "--out", str(link), "--email", "x@example.org"])
+    with pytest.raises(SystemExit):
+        import_tier.main([str(src), "--out", str(link / "new"), "--email", "x@example.org"])
+
+
+def test_a_row_the_schema_rejects_is_counted_and_no_sequence_is_printed(tmp_path, capsys):
+    bad = [*GOOD]
+    bad[1] = "ACGTQQQQACGTQQQQACGT"
+    counts = import_tier.import_tier(
+        tsv(tmp_path, bad), tmp_path / "t", email="x@example.org", get=Crossref()
+    )
+    assert counts.incomplete == 1 and counts.written == 0
+    seen = capsys.readouterr()
+    assert "QQQQ" not in seen.out + seen.err and "row 1" in seen.err

@@ -100,6 +100,9 @@ def not_live_because(assay: Assay) -> str | None:
         return "no citation.doi; an assay without a published source belongs in pending/"
     if not assay.citation.doi_verified:
         return "citation.doi_verified is false; run scripts/resolve_citations.py, or move it to pending/"
+    if any(item.flag.value == "literature_mined" for item in assay.needs_review or []):
+        # In a tier entry doi_verified only says Crossref resolves the DOI LitWatch gave.
+        return "carries the literature_mined flag; curate it (assaywatch curate) and remove the flag first"
     return None
 
 

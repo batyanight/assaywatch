@@ -11,6 +11,10 @@ A row is skipped, and counted, when it is not a complete set with a target taxid
 resolve the DOI (`unconfirmed`). An entry file already in `--out` is left alone
 (`existing`). The output is counts only: sequences never reach the terminal.
 
+In a tier entry `doi_verified: true` means only that Crossref resolves the DOI LitWatch
+gave, not that the citation was curated; `literature_mined` is what keeps the entry out of
+`registry/` (`registry.not_live_because`) until `assaywatch curate` has been run and the flag removed.
+
 `registry/` and `pending/` are refused as `--out`: a mined entry is reviewed in
 `local/tier/` and moved by a maintainer, never written straight into either.
 """
@@ -19,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -39,7 +44,8 @@ REFUSED = ("registry", "pending")
 NOTE = (
     "Mined from the literature by a script: oligos and amplicon come from an in-silico "
     "reading of the paper's text, not from a person reading its table. Read the paper's own "
-    "table before this entry goes anywhere."
+    "table before this entry goes anywhere. The chemistry is guessed from whether a probe is "
+    "present, and amplicon_bp is LitWatch's in-silico value, not a measurement: check both."
 )
 
 
@@ -60,11 +66,14 @@ class Counts:
 
 
 def _check_out(out: Path) -> None:
-    resolved = out.resolve()
+    # By identity, not spelling: APFS ignores case, and a symlink resolves to its target.
+    # Every existing ancestor of --out (itself included) is compared with samefile.
+    here = out.resolve()
+    ancestors = [p for p in (here, *here.parents) if p.exists()]
     for base in {ROOT, Path.cwd().resolve()}:
         for name in REFUSED:
             guarded = base / name
-            if resolved == guarded or guarded in resolved.parents:
+            if guarded.exists() and any(os.path.samefile(a, guarded) for a in ancestors):
                 raise SystemExit(
                     f"import-tier: refusing --out {out}: {name}/ is reviewed by hand, never written here"
                 )
@@ -139,8 +148,13 @@ def import_tier(
         if cit is None or not ok:
             counts.unconfirmed += 1
             continue
-        doc = _entry(row, cit, doi)
-        assay = Assay.model_validate(doc)
+        try:
+            assay = Assay.model_validate(_entry(row, cit, doi))
+        except ValueError:
+            # A pydantic message echoes the offending value, which may be a sequence: say the row only.
+            print(f"import-tier: row {counts.read} does not validate; skipped", file=sys.stderr)
+            counts.incomplete += 1
+            continue
         path = Path(out) / f"{assay.id}.yaml"
         if path.exists():
             counts.existing += 1
