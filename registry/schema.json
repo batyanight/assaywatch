@@ -717,6 +717,7 @@
         "do_not_use",
         "not_validated",
         "retrieval_stale",
+        "literature_mined",
         "curation_decision_pending",
         "oligos_modified",
         "oligos_from_secondary_source",
