@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from assaywatch.drift import FOOTPRINT_COLUMNS
 from assaywatch.report import build
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,10 +52,14 @@ _HISTORY = {
 }
 
 
-def _inputs(tmp_path: Path) -> tuple[Path, Path]:
+def _inputs(tmp_path: Path, footprints: bool = False) -> tuple[Path, Path]:
     """Fixture calls and archive metadata on disk; returns (calls path, retrieved dir)."""
     retrieved = tmp_path / "retrieved"
     rows = [("assay_id", "record_id", "call")]
+    if footprints:
+        # Binding-site footprints, so the duplication check can confirm a flag: each failing
+        # record has a mismatch pattern of its own, each detected one is clean.
+        rows = [(*rows[0], "fwd_penalty", "rev_penalty", *FOOTPRINT_COLUMNS)]
     meta: dict[int, list[tuple[str, ...]]] = {}
     n = 0
     for assay_id, history in _HISTORY.items():
@@ -62,7 +67,13 @@ def _inputs(tmp_path: Path) -> tuple[Path, Path]:
         for year, call in history:
             acc = f"AB{n:05d}"
             n += 1
-            rows.append((assay_id, f"{acc}.1", call))
+            row = (assay_id, f"{acc}.1", call)
+            if footprints and call in ("detect", "fail", "reduced"):
+                mm = (str(1 + n % 5), str(1 + (n // 5) % 5), "") if call == "fail" else (str(6 + n), "", "")
+                row += ("0", "0", *mm, "0", "0", "0")
+            elif footprints:
+                row += ("",) * 8
+            rows.append(row)
             meta.setdefault(int(taxid), []).append(
                 (str(n), acc, f"{year}-03-01", f"{year}-03-01", "500", f"Fixture organism {year} clone {n}")
             )
@@ -79,8 +90,8 @@ def _inputs(tmp_path: Path) -> tuple[Path, Path]:
     return calls_path, retrieved
 
 
-def _render(tmp_path: Path, tier: str | None = None) -> tuple[str, str]:
-    calls_path, retrieved = _inputs(tmp_path)
+def _render(tmp_path: Path, tier: str | None = None, footprints: bool = False) -> tuple[str, str]:
+    calls_path, retrieved = _inputs(tmp_path, footprints)
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
     # `lineage.taxid_backfill` names a gitignored file under data/retrieved. Left alone, the
     # render depended on whether this machine held it: the lineage sections appear only when
@@ -124,7 +135,7 @@ def test_the_render_does_not_depend_on_where_it_ran(tmp_path):
 
 def test_the_unreviewed_tier_renders_the_same_bytes_as_its_committed_fixture(tmp_path):
     """The tier variant: a literature-mined run, labelled in the title and on every assay row."""
-    md, page = _render(tmp_path, tier="unreviewed")
+    md, page = _render(tmp_path, tier="unreviewed", footprints=True)
     if os.environ.get("UPDATE_GOLDEN"):
         GOLDEN_UNREVIEWED_MD.write_text(md)
         GOLDEN_UNREVIEWED_HTML.write_text(page)
@@ -135,7 +146,7 @@ def test_the_unreviewed_tier_renders_the_same_bytes_as_its_committed_fixture(tmp
 
 
 def test_the_unreviewed_label_is_in_the_title_and_on_every_assay_row(tmp_path):
-    md, page = _render(tmp_path, tier="unreviewed")
+    md, page = _render(tmp_path, tier="unreviewed", footprints=True)
     assert UNREVIEWED in md.splitlines()[0]
     assert UNREVIEWED in page.split("<h1>")[1].split("</h1>")[0]
     status_rows = [ln for ln in md.splitlines() if ln.startswith("| `") and ln.count("|") >= 10]
@@ -147,3 +158,19 @@ def test_the_registry_tier_carries_no_label(tmp_path):
     for tier in (None, "registry"):
         md, page = _render(tmp_path / str(tier), tier=tier)
         assert "Unreviewed" not in md and "Unreviewed" not in page
+
+
+def test_the_unreviewed_label_is_on_every_start_here_row_in_both_renders(tmp_path):
+    md, page = _render(tmp_path, tier="unreviewed", footprints=True)
+    start = md.split("## Start here")[1].split("\n## ")[0]
+    rows = [ln for ln in start.splitlines() if ln.startswith("| `")]
+    assert rows, "the tier fixture should have a Start here row"
+    assert all(UNREVIEWED in ln for ln in rows)
+    table = page.split("id='start-here'")[1].split("</table>")[0]
+    cells = table.split("<tr>")[2:]
+    assert cells and all(UNREVIEWED in c for c in cells)
+
+
+def test_the_registry_start_here_rows_carry_no_label(tmp_path):
+    md, page = _render(tmp_path, footprints=True)
+    assert "## Start here" in md and "Unreviewed" not in md and "Unreviewed" not in page

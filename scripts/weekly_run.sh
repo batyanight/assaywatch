@@ -56,9 +56,11 @@ RUN=("$CONDA" run --no-capture-output -n assaywatch)
 
 # The unreviewed tier: the same pipeline, pointed at the literature-mined entries in
 # local/tier/ with its own results directory, and labelled so in every report it writes.
-TIER_CONFIG=(registry_dir=local/tier results_dir=results-tier tier=unreviewed)
+# Its own retrieval directory too: retrieval is incremental by mdat and keeps a run record, so
+# sharing data/retrieved/ would mix the two sets' archives and their runs/{date}.json.
+TIER_CONFIG=(registry_dir=local/tier results_dir=results-tier retrieved_dir=data/retrieved-tier tier=unreviewed)
 if [[ "$TIER" -eq 1 && ! -d "$REPO/local/tier" ]]; then
-  echo "--tier needs the unreviewed entries in local/tier/, which does not exist" >&2
+  echo "--tier needs the unreviewed entries in local/tier/, which does not exist" | tee -a "$LOG" >&2
   exit 1
 fi
 
@@ -135,15 +137,25 @@ fi
   # Sunday silently cost every Sunday after it.
   caffeinate -i "${RUN[@]}" snakemake --cores "$CORES" --rerun-incomplete --config email="$EMAIL"
 
-  if [[ "$TIER" -eq 1 ]]; then
-    echo "--- second run: tier unreviewed (local/tier -> results-tier) ---"
-    caffeinate -i "${RUN[@]}" snakemake --cores "$CORES" --rerun-incomplete \
-      --config email="$EMAIL" "${TIER_CONFIG[@]}"
-  fi
-
   # What changed, if anything. --quiet prints nothing on a quiet week, which is
   # what this script was written for.
   echo "--- what changed since the previous run ---"
   "${RUN[@]}" python scripts/report_diff.py --quiet || true
+
+  # The tier pass comes last, after the registry run's output is complete, and a failure in
+  # it is reported as such: it must neither abort silently nor read as a failed registry run.
+  if [[ "$TIER" -eq 1 ]]; then
+    echo "--- second run: tier unreviewed (local/tier -> results-tier) ---"
+    set +e
+    caffeinate -i "${RUN[@]}" snakemake --cores "$CORES" --rerun-incomplete \
+      --config email="$EMAIL" "${TIER_CONFIG[@]}"
+    TIER_RC=$?
+    set -e
+    if [[ "$TIER_RC" -ne 0 ]]; then
+      echo "registry pass OK; tier pass FAILED (exit $TIER_RC)" >&2
+      echo "=== $(date -Iseconds) done, tier pass failed ==="
+      exit "$TIER_RC"
+    fi
+  fi
   echo "=== $(date -Iseconds) done ==="
 } 2>&1 | tee -a "$LOG"

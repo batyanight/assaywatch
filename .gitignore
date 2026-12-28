@@ -10,6 +10,9 @@ results/*
 # Copies of a run made on the Air, for the Mac half (docs/running-the-pipeline.md)
 data/retrieved-air/
 results-air/
+# The unreviewed tier's pass (scripts/weekly_run.sh --tier)
+data/retrieved-tier/
+results-tier/
 out/
 
 # Snakemake working state (locks, metadata, logs)

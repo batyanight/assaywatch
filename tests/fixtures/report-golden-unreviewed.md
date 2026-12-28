@@ -2,7 +2,7 @@
 
 3 assays screened: 1 declining, 1 watch, 1 no recent data.
 
-**In one line:** of 3 published assays re-checked against GenBank records deposited up to 2026-11-01, 1 appear to be detecting measurably less of their target than they once did, and 0 have never covered much of the taxon they are screened against. None cleared every confirmation check, so the Start here list below is empty -- which means the flags need looking at, not that nothing was found.
+**In one line:** of 3 published assays re-checked against GenBank records deposited up to 2026-11-01, 1 appear to be detecting measurably less of their target than they once did, and 0 have never covered much of the taxon they are screened against. 1 are listed under Start here as worth looking at first.
 
 **What cannot be said at all:** 1 of 3 screened assays carry no usable verdict -- 0 with too few recent records, 1 with nothing newly deposited, and 0 not scoreable at all. Sparsely sequenced targets are exactly the ones this tool is for, and they are the ones it can say least about.
 
@@ -12,15 +12,19 @@
 
 Registry status: 2 active, 1 draft. `draft` is a maintainer sign-off, not a data check: 0 of the 1 drafts here already carry a verified DOI, a taxid and a design year with no open review question. What does vary between entries is oligo provenance, flagged in the note column of every row below.
 
-**Duplication check:** not run for this flagged assay: their binding-site footprints are unknown (the calls table includes screens from before the footprint columns were written, or counts diverged records as failures), so nothing can be said about whether the flags rest on duplicated records.
+**Duplication check:** 1 of 1 flagged assays still hold when duplicated records are discounted (each distinct binding-site footprint counted once, and the sample size cut to the number of footprints).
 
 Recent window: 24 months; earliest shown Nov 2024; threshold 90% detected; at least 15 recent evaluable records to flag. Deprecated assays are not screened.
 
-## Start here (0)
+## Start here (1)
 
-No flagged assay met the bar for this list.
+Of 1 flagged assays, these are ordered by how much can be acted
+on: a measured fall before a scope gap, entries whose oligo provenance is not in
+doubt first, then the largest shortfall below the threshold on the most records.
 
-Kept off this list but unchanged in the tables below: 1 carry a flag the duplication check did not confirm.
+| assay | status | detected (recent) | 95% CI | evaluable | baseline (n) |
+|---|---|---|---|---|---|
+| `Encephalitozoon_cuniculi_PTP_Xiao_2001` (Unreviewed: literature-mined, not checked by a curator) | declining | 20.0% | 10%-37% | 30 | 100% (20) |
 
 `detected` means predicted to amplify (`detect` or `reduced`). The denominator is
 evaluable records only: those where both primers landed in the right orientation and
@@ -45,7 +49,7 @@ that clade, not as a measurement of the assay.
 
 | assay | entry | detected (recent) | 95% CI | evaluable | baseline (n) | degeneracy | duplication | note |
 |---|---|---|---|---|---|---|---|---|
-| `Encephalitozoon_cuniculi_PTP_Xiao_2001` | active | 20.0% | 10%-37% | 30 | 100% (20) | 1x negligible | unchecked | Unreviewed: literature-mined, not checked by a curator. detected share 20.0% (10%-37%) since Nov 2024, upper bound below the 90% threshold; change from baseline -90% to -56%. Entry flags: amplicon_multimodal, thin_evidence. |
+| `Encephalitozoon_cuniculi_PTP_Xiao_2001` | active | 20.0% | 10%-37% | 30 | 100% (20) | 1x negligible | holds | Unreviewed: literature-mined, not checked by a curator. detected share 20.0% (10%-37%) since Nov 2024, upper bound below the 90% threshold; change from baseline -90% to -56%. Entry flags: amplicon_multimodal, thin_evidence. |
 
 ## Watch (1)
 
@@ -61,7 +65,7 @@ that clade, not as a measurement of the assay.
 
 ## Detail for flagged assays
 
-**Duplication check:** not run for this flagged assay: their binding-site footprints are unknown (the calls table includes screens from before the footprint columns were written, or counts diverged records as failures), so nothing can be said about whether the flags rest on duplicated records.
+**Duplication check:** 1 of 1 flagged assays still hold when duplicated records are discounted (each distinct binding-site footprint counted once, and the sample size cut to the number of footprints).
 
 ### `Encephalitozoon_cuniculi_PTP_Xiao_2001`
 
@@ -73,7 +77,7 @@ Designed 2001, doi:10.1128/JCM.39.6.2248-2253.2001
 | 2018 | 20 | 20 | 100% |
 | 2025 | 6 | 30 | 20% |
 
-*trend over deposit year: not tested (fewer than 3 years with evaluable records, or no variation); by footprint: not available, the footprints are unknown for this calls table*
+*trend over deposit year: not tested (fewer than 3 years with evaluable records, or no variation); by distinct footprint: not tested (fewer than 3 years with footprints, or no variation). Read the by-record figure as an upper bound on the evidence and the by-footprint figure as nearer a lower bound: duplicated deposits inflate the first, sequencing errors in a primer site inflate the second*
 
 *hierarchical fit over 1 lineages: mu = 20.0%, lineages no more spread than binomial sampling predicts, so no shrinkage was applied and each posterior is the lineage alone*
 
@@ -82,6 +86,8 @@ Designed 2001, doi:10.1128/JCM.39.6.2248-2253.2001
 | species | product bp | detected | evaluable | share |
 |---|---|---|---|---|
 | unresolved (no taxid) | - | 6 | 30 | 20% |
+
+**Duplication check:** 30 recent records share 30 distinct footprints (1.0 per footprint). Both reductions leave the flag in place: with only 30 independent observations (one per footprint) the interval around the 20% detected share is 10%-37%, and counting each footprint once, 6 of 30 footprints amplify (20%; interval 10%-37%); each is below the 90% threshold, and the fall from baseline (-90% to -56%) still excludes zero. So the flag does not rest on identical footprints deposited repeatedly.
 
 **Denominator:** 50 of 50 screened records are evaluable (100.0%); 0 are not. Every share above is taken over the evaluable ones.
 

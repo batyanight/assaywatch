@@ -1904,8 +1904,9 @@ def markdown_from(m: ReportModel, assays: dict[str, Assay], cfg: dict[str, Any] 
             status_of = {r.assay_id: s for s, rows in m.sections for r in rows}
             for r in tr.rows:
                 frac, ci, base, _ = _md_cells(r)
+                tag = f" ({m.tier_label})" if m.tier_label else ""
                 out.append(
-                    f"| `{md(r.assay_id)}` | {status_of.get(r.assay_id, '')} | {frac} | {ci} "
+                    f"| `{md(r.assay_id)}`{tag} | {status_of.get(r.assay_id, '')} | {frac} | {ci} "
                     f"| {r.evaluable} | {base} |"
                 )
             out.append("")
@@ -2383,9 +2384,10 @@ def html_from(m: ReportModel, figures: dict[str, str] | None = None) -> str:
             status_of = {r.assay_id: s for s, rows in m.sections for r in rows}
             for r in tr.rows:
                 frac, ci, base, _ = _html_cells(r)
+                tag = f"<br><span class='muted'>{e(m.tier_label)}</span>" if m.tier_label else ""
                 parts.append(
                     f"<tr><td>{_assay_cell(r.assay_id, has_detail)}<br><span class='muted'>"
-                    f"{e(r.assay_name)}</span></td><td>{e(status_of.get(r.assay_id, ''))}</td>"
+                    f"{e(r.assay_name)}</span>{tag}</td><td>{e(status_of.get(r.assay_id, ''))}</td>"
                     f"<td>{frac}</td><td>{ci}</td><td>{r.evaluable}</td><td>{base}</td></tr>"
                 )
             parts.append("</table>")
