@@ -445,8 +445,10 @@ rule validate:
         registry=REGISTRY,
     output:
         touch(RESULTS / RUN_DATE / ".registry-valid"),
+    params:
+        tier=_TIER,
     shell:
-        "assaywatch validate {input.registry}"
+        "assaywatch validate {input.registry} --tier {params.tier}"
 
 
 checkpoint retrieve:

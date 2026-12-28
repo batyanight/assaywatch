@@ -83,6 +83,12 @@ def main(argv: list[str] | None = None) -> int:
         help="validate entries waiting in pending/: schema only, no verified-DOI requirement",
     )
     ap.add_argument(
+        "--tier",
+        choices=["registry", "unreviewed"],
+        default="registry",
+        help="registry (default) refuses literature_mined entries; unreviewed (the tier run) takes them",
+    )
+    ap.add_argument(
         "--emit-schema",
         type=Path,
         metavar="PATH",
@@ -134,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 continue
             if not args.pending and (
-                why := not_live_because(assay) or registry._mined_blocks(assay, "registry")
+                why := not_live_because(assay) or registry._mined_blocks(assay, args.tier)
             ):
                 failures.append(f"{path.name}: {why}")
                 continue
