@@ -74,29 +74,43 @@ DETECTED_DEFAULT: tuple[str, ...] = ("detect", "reduced")
 def read_taxid_backfill(lineage_cfg: dict[str, Any], retrieved: Path) -> dict[str, int]:
     """Accession -> taxid from the backfill sidecar, for records retrieved before the taxid field.
 
-    `lineage.taxid_backfill` is relative to `retrieved`. A missing file is an error when an
-    archive still needs it, as a missing `drift.scope_taxonomy` is: those records lose their
-    taxids, so scopes and lineages stop applying. Run from a checkout without the file on
-    2026-11-06, that moved 25 statuses with no warning. An archive whose metadata all carries
-    the column, as any fresh fetch does, needs no sidecar.
+    `lineage.taxid_backfill` is relative to `retrieved`. The guard checks what the sidecar
+    covers, not only that the file exists: an archive whose metadata lacks the `taxid` column
+    needs every one of its accessions in the sidecar, and any it lacks is an error naming the
+    archive and the count. Those records would lose their taxids, so scopes and lineages stop
+    applying; run from a checkout without the file on 2026-11-06, that moved 25 statuses with
+    no warning. Before assaywatch#30 the guard fired only on a missing file, and the sidecar
+    (2026-10-18) holds no `GCA_` row, so it masked the `asm` archives that never had the
+    column. An archive whose metadata carries the column, as a fresh fetch does (the `asm`
+    writer since #33), needs no sidecar.
     """
     path = retrieved / (lineage_cfg.get("taxid_backfill") or ".meta.taxid.backfill.tsv.gz")
-    if not path.exists():
-        for meta_path in sorted(retrieved.rglob("*.meta.tsv.gz")):
-            with gzip.open(meta_path, "rt") as f:
-                if "taxid" not in (f.readline() or "").rstrip("\n").split("\t"):
-                    raise FileNotFoundError(
-                        f"{meta_path} has no taxid column and the backfill {path} is missing; "
-                        "build it with `python scripts/backfill_taxids.py`"
-                    )
-        return {}
     out: dict[str, int] = {}
-    with gzip.open(path, "rt") as f:
-        next(f, None)  # skip header
-        for line in f:
-            acc, _, tx = line.rstrip("\n").partition("\t")
-            if tx.isdigit():
-                out[strip_version(acc)] = int(tx)
+    if path.exists():
+        with gzip.open(path, "rt") as f:
+            next(f, None)  # skip header
+            for line in f:
+                acc, _, tx = line.rstrip("\n").partition("\t")
+                if tx.isdigit():
+                    out[strip_version(acc)] = int(tx)
+    for meta_path in sorted(retrieved.rglob("*.meta.tsv.gz")):
+        with gzip.open(meta_path, "rt") as f:
+            header = (f.readline() or "").rstrip("\n").split("\t")
+            if "taxid" in header:
+                continue
+            if not path.exists():
+                raise FileNotFoundError(
+                    f"{meta_path} has no taxid column and the backfill {path} is missing; "
+                    "build it with `python scripts/backfill_taxids.py`"
+                )
+            ai = header.index("accession") if "accession" in header else 0
+            missing = sum(1 for line in f if strip_version(line.split("\t")[ai].rstrip("\n")) not in out)
+            if missing:
+                raise FileNotFoundError(
+                    f"{meta_path} has no taxid column and the backfill {path} lacks "
+                    f"{missing} accession(s) of it; rebuild the backfill with "
+                    "`python scripts/backfill_taxids.py` or refetch the archive"
+                )
     return out
 
 

@@ -67,9 +67,11 @@ def _inputs(tmp_path: Path) -> tuple[Path, Path]:
         group = retrieved / str(taxid)
         group.mkdir(parents=True, exist_ok=True)
         with gzip.open(group / "2026-10-03.meta.tsv.gz", "wt") as fh:
-            fh.write("uid\taccession\tcreated\tupdated\tlength\ttitle\n")
+            fh.write(
+                "uid\taccession\tcreated\tupdated\tlength\ttitle\ttaxid\n"
+            )  # empty taxid cells: no record has one, and the guard (#30) needs the column or full sidecar coverage
             for line in lines:
-                fh.write("\t".join(line) + "\n")
+                fh.write("\t".join(line) + "\t\n")
     calls_path = tmp_path / "2026-11-01" / "calls.tsv"
     calls_path.parent.mkdir(parents=True)
     calls_path.write_text("\n".join("\t".join(r) for r in rows) + "\n")

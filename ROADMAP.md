@@ -1022,11 +1022,12 @@ p = 0.019 -> 0.071). **S4/M1 shipped** 2026-10-27.
 - [ ] **`asm` archives carry no taxid, and the guard that should say so is masked** (found
   2026-11-17). The assembly writer's metadata header has no `taxid` column, and the backfill
   sidecar (2026-10-18) holds no `GCA_` accession, so no `asm` record has ever had a taxid
-  through `read_taxid_backfill`. Its guard fires only when the sidecar is missing, which is
+  through `read_taxid_backfill`. Its guard fired only when the sidecar was missing (now it also fails when the sidecar lacks an
+  archive's accessions, #30 item 3; writer fixed in #33), which is
   why the Air's 2026-11-15 run failed in `figures` and `site_drift` and the Mac never did;
-  the Mac's sidecar was copied to the Air to finish that run. Diagnose whether the missing
-  taxids change scopes or lineages for the 13 `asm` assays, then fix the writer and the
-  guard. The Air's history becoming canonical (item above) depends on this. Ticket #30.
+  the Mac's sidecar was copied to the Air to finish that run. Still open: diagnose whether the missing
+  taxids change scopes or lineages for the 13 `asm` assays (needs a run on the real data),
+  and decide backfill or refetch for the existing `asm` archives (maintainer). The Air's history becoming canonical (item above) depends on this. Ticket #30.
 - [x] **The split run's launch mistakes of 2026-11-17 are guarded** (retro items 1 to 4, done
   2026-11-17, `docs/journal/2026-11-17-retro-fixes.md`). A launch that would pin a new run
   date while the latest earlier run folder has no `report.html` stops unless given
