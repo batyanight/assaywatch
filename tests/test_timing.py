@@ -368,3 +368,30 @@ def test_cost_is_monotonic_in_every_input():
     assert screen_core_seconds(51.0, 1_000, assays=2) > base
     assert screen_core_seconds(50.0, 2_000, assays=2) > base
     assert screen_core_seconds(50.0, 1_000, assays=3) > base
+
+
+def test_the_default_results_dir_keeps_the_original_marker_location(tmp_path):
+    from assaywatch.timing import _state_dir_for
+
+    assert _state_dir_for(tmp_path, "results") == tmp_path
+
+
+def test_a_leftover_tier_marker_does_not_pin_a_registry_run(tmp_path):
+    """The two passes of weekly_run.sh must not share a run-date marker: a tier run that
+    failed leaves its marker, and the next registry run within 48 h would resume it."""
+    from assaywatch.timing import _state_dir_for
+
+    tier_state = _state_dir_for(tmp_path, "results-tier")
+    registry_state = _state_dir_for(tmp_path, "results")
+    assert tier_state != registry_state
+    start = datetime(2026, 12, 27, 23, 0)
+    resolve_run_date({}, tier_state, now=start, write=True)
+    assert resolve_run_date({}, tier_state, now=datetime(2026, 12, 28, 1, 0)) == ("2026-12-27", "resumed")
+    assert resolve_run_date({}, registry_state, now=datetime(2026, 12, 28, 1, 0)) == ("2026-12-28", "new")
+
+
+def test_the_snakefile_keys_the_run_marker_on_the_results_dir():
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "Snakefile").read_text()
+    assert '_state_dir_for(Path(workflow.basedir) / ".snakemake", RESULTS)' in text

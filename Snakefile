@@ -44,6 +44,7 @@ from assaywatch.timing import (
     RunManifest,
     clear_run_marker,
     heartbeat,
+    _state_dir_for,
     resolve_run_date,
     screen_core_seconds,
     screen_workers,
@@ -101,7 +102,7 @@ REGISTRY = config.get("registry_dir", "registry")
 # data/retrieved/runs/2026-10-18.json while the targets still pointed at
 # results/2026-10-17/. Every screen was cached and correct; the run failed on
 # a MissingOutputException anyway.
-_STATE_DIR = Path(workflow.basedir) / ".snakemake"
+_STATE_DIR = _state_dir_for(Path(workflow.basedir) / ".snakemake", RESULTS)
 # Read-only at parse time: this code also runs on `snakemake -n`, and a dry run
 # must not pin a date. The marker is written in `onstart`, which Snakemake does
 # not fire on a dry run.
@@ -286,7 +287,8 @@ _REPORT_PARAMS = {
     "code": _package_hash(*source_names("report")),
     # "lineage": the per-lineage check (min_records_per_lineage, sublineage chains)
     # can override a verdict, so the report depends on it too.
-    "inputs": _registry_and_config_hash("drift", "degeneracy", "scoring", "amplicon", "lineage"),
+    # "tier": the report prints the tier label, so a changed tier changes its bytes.
+    "inputs": _registry_and_config_hash("drift", "degeneracy", "scoring", "amplicon", "lineage", "tier"),
 }
 _DEGENERACY_PARAMS = {
     "code": _package_hash(*source_names("degeneracy")),

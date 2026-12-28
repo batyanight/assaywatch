@@ -441,6 +441,9 @@ class Settings(Block):
     registry_dir: str = "registry"
     retrieved_dir: str = "data/retrieved"
     results_dir: str = "results"
+    #: Which kind of registry this run screens. `unreviewed` labels the report's title and
+    #: every assay row as literature-mined and not checked by a curator.
+    tier: Literal["registry", "unreviewed"] = "registry"
     scoring: Scoring = Field(default_factory=Scoring)
     amplicon: Amplicon = Field(default_factory=Amplicon)
     retrieve: Retrieve = Field(default_factory=Retrieve)

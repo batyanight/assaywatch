@@ -104,6 +104,8 @@ word for a concept.
 
 **degeneracy** — the pool size of a degenerate oligo (product of its ambiguity-code multiplicities); reported with `tiers` negligible, moderate, high, never penalized (`degeneracy.py`, `config.yaml degeneracy:`).
 
+**report tier** — `tier: registry | unreviewed` in `config.yaml`: which kind of registry a run screens. With `unreviewed`, the report title and every assay row read "Unreviewed: literature-mined, not checked by a curator" (`scripts/weekly_run.sh --tier`). Not the degeneracy tier, which grades an oligo's pool size (`degeneracy.tiers`), and not tier-2 validation.
+
 **degenerate base** — an IUPAC ambiguity code written in an oligo, synthesised as a mixture; inosine is kept in `seq_as_written` (`iupac.py`, `schema.py`).
 
 **ambiguous (record base)** — a record position whose true base is undetermined; reported separately and never scored as a mismatch (`match.py`).

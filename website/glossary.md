@@ -8,7 +8,7 @@
     [`GLOSSARY.md`](https://github.com/batyanight/assaywatch/blob/main/GLOSSARY.md)
     propagate here.
     Terms are cross-linked: the first mention of another defined term in a
-    definition links to it (174 links).
+    definition links to it (178 links).
     `status` is defined by more than one entry and so
     deliberately not linked.
 
@@ -115,6 +115,8 @@ word for a concept.
 **engine (budget, serial)**{: #term-engine } — how [oligo](#term-oligo) penalties combine: `budget` sums them against `detect_max`/`reduced_max`; `serial` judges each oligo alone and the worst decides (`scoring.engine`).
 
 **degeneracy**{: #term-degeneracy } — the pool size of a degenerate [oligo](#term-oligo) (product of its ambiguity-code multiplicities); reported with `tiers` negligible, moderate, high, never penalized (`degeneracy.py`, `config.yaml degeneracy:`).
+
+**report tier**{: #term-report-tier } — `tier: registry | unreviewed` in `config.yaml`: which kind of registry a run screens. With `unreviewed`, the report title and every [assay](#term-assay) row read "Unreviewed: literature-mined, not checked by a curator" (`scripts/weekly_run.sh --tier`). Not the [degeneracy](#term-degeneracy) tier, which grades an [oligo](#term-oligo)'s pool size (`degeneracy.tiers`), and not [tier-2](#term-tier-2) validation.
 
 **degenerate base**{: #term-degenerate-base } — an IUPAC ambiguity code written in an [oligo](#term-oligo), synthesised as a mixture; inosine is kept in `seq_as_written` (`iupac.py`, `schema.py`).
 
