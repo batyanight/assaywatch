@@ -230,3 +230,19 @@ def test_the_old_entry_points_are_the_new_functions():
     assert validate.not_live_because is registry.not_live_because
     assert atomic.write_text is registry.write_text
     assert groups.group_slug is registry.group_slug
+
+
+def test_a_literature_mined_entry_is_not_live_until_curated():
+    """A tier draft carries doi_verified: true from Crossref alone; the flag keeps it out of registry/."""
+    from assaywatch.review import ReviewFlag
+    from assaywatch.schema import ReviewItem
+
+    assay = registry.load_one(PLAIN)
+    assert registry._mined_blocks(assay, "registry") is None
+    assay.needs_review = [ReviewItem(flag=ReviewFlag.literature_mined, note="mined")]
+    # The DOI rule is unchanged: the tier run loads these entries through it.
+    assert registry.not_live_because(assay) is None
+    why = registry._mined_blocks(assay, "registry") or ""
+    assert "literature_mined" in why and "curate" in why
+    # The unreviewed tier is where mined entries are screened.
+    assert registry._mined_blocks(assay, "unreviewed") is None

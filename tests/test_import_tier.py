@@ -1,0 +1,157 @@
+"""`assaywatch import-tier`: a tier export of LitWatch candidate sets becomes draft entries.
+
+Made-up sequences and made-up papers; Crossref is a stub, so no network.
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+
+from assaywatch import cli, import_tier, registry
+from assaywatch.review import OPEN, ReviewFlag
+
+COLUMNS = [
+    "kind", "forward", "reverse", "probe", "designer", "designer_year", "n_reuse",
+    "target_status", "taxid", "target_name", "amplicon",
+]  # fmt: skip
+GOOD = ["complete", "ACGTACGTACGTACGTACGT", "TGCATGCATGCATGCATGCA", "", "10.9999/good.1", "2015", "3", "target", "11111", "Fake virus", "120"]  # fmt: skip
+BAD = ["complete", "GGGTTTAAACCCGGGTTTAA", "CCCAAATTTGGGCCCAAATT", "", "10.9999/gone.2", "2016", "1", "target", "11111", "Fake virus", "99"]  # fmt: skip
+PROBED = ["complete", "AACCGGTTAACCGGTTAACC", "TTGGCCAATTGGCCAATTGG", "ACGTTGCAACGTTGCAACGT", "10.9999/good.1", "2015", "2", "target", "22222", "Other virus", "88"]  # fmt: skip
+
+
+def tsv(tmp_path: Path, *rows: list[str]) -> Path:
+    p = tmp_path / "tier-export.tsv"
+    p.write_text("\n".join("\t".join(r) for r in [COLUMNS, *rows]) + "\n")
+    return p
+
+
+class Crossref:
+    """A `papers.Get`: one DOI resolves, the rest are 404."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def __call__(self, url: str, headers: dict[str, str]) -> tuple[int, str, bytes]:
+        self.calls.append(url)
+        if "10.9999%2Fgood.1" in url:
+            msg = {
+                "message": {
+                    "DOI": "10.9999/good.1",
+                    "title": ["A made-up paper"],
+                    "container-title": ["J Fake"],
+                    "issued": {"date-parts": [[2015]]},
+                    "author": [{"family": "Quill"}],
+                }
+            }
+            return 200, "application/json", json.dumps(msg).encode()
+        return 404, "text/plain", b""
+
+
+def test_one_valid_draft_with_the_flag_and_the_unconfirmed_one_skipped(tmp_path, capsys):
+    out = tmp_path / "tier"
+    counts = import_tier.import_tier(tsv(tmp_path, GOOD, BAD), out, email="x@example.org", get=Crossref())
+    files = sorted(out.glob("*.yaml"))
+    assert len(files) == 1
+    assay = registry.load_one(files[0])  # validates against the schema
+    assert assay.status.value == "draft"
+    assert assay.citation.doi == "10.9999/good.1" and assay.citation.doi_verified
+    assert assay.target.taxid == 11111
+    assert [i.flag for i in assay.needs_review] == [ReviewFlag.literature_mined]
+    assert ReviewFlag.literature_mined in OPEN
+    assert counts.written == 1 and counts.unconfirmed == 1
+    assert "ACGT" not in capsys.readouterr().out  # counts only
+
+
+def test_probe_sets_get_a_probe_chemistry(tmp_path):
+    out = tmp_path / "tier"
+    import_tier.import_tier(tsv(tmp_path, PROBED), out, email="x@example.org", get=Crossref())
+    doc = yaml.safe_load(next(out.glob("*.yaml")).read_text())
+    assert doc["chemistry"] == "hydrolysis_probe" and doc["oligos"]["probe"]["seq"] == PROBED[3]
+
+
+def test_dry_run_writes_nothing_but_counts(tmp_path):
+    out = tmp_path / "tier"
+    counts = import_tier.import_tier(
+        tsv(tmp_path, GOOD), out, email="x@example.org", get=Crossref(), dry_run=True
+    )
+    assert counts.written == 1 and not out.exists()
+
+
+def test_a_second_run_does_not_overwrite(tmp_path):
+    out = tmp_path / "tier"
+    src = tsv(tmp_path, GOOD)
+    import_tier.import_tier(src, out, email="x@example.org", get=Crossref())
+    again = import_tier.import_tier(src, out, email="x@example.org", get=Crossref())
+    assert again.written == 0 and again.existing == 1
+
+
+def test_a_set_with_no_doi_is_skipped_without_asking_crossref(tmp_path):
+    row = [*GOOD]
+    row[4] = "pmid:123"
+    get = Crossref()
+    counts = import_tier.import_tier(tsv(tmp_path, row), tmp_path / "t", email="x@example.org", get=get)
+    assert counts.no_doi == 1 and get.calls == []
+
+
+def test_missing_columns_are_an_error(tmp_path):
+    p = tmp_path / "bad.tsv"
+    p.write_text("forward\treverse\nAAAA\tCCCC\n")
+    with pytest.raises(SystemExit):
+        import_tier.import_tier(p, tmp_path / "t", email="x@example.org", get=Crossref())
+
+
+@pytest.mark.parametrize("sub", ["registry", "pending"])
+def test_refuses_the_live_and_pending_directories(tmp_path, sub):
+    root = Path(import_tier.__file__).resolve().parents[1]
+    src = tsv(tmp_path, GOOD)
+    with pytest.raises(SystemExit):
+        import_tier.main([str(src), "--out", str(root / sub), "--email", "x@example.org"])
+    with pytest.raises(SystemExit):
+        import_tier.main([str(src), "--out", str(root / sub / "deeper"), "--email", "x@example.org"])
+
+
+def test_the_stage_is_registered():
+    assert cli.resolve("import-tier") == "assaywatch.import_tier"
+
+
+def test_validate_refuses_a_tier_draft_in_registry_mode_but_takes_it_as_pending(tmp_path, capsys):
+    from assaywatch import validate
+
+    out = tmp_path / "tier"
+    import_tier.import_tier(tsv(tmp_path, GOOD), out, email="x@example.org", get=Crossref())
+    assert validate.main([str(out)]) != 0
+    assert "literature_mined" in capsys.readouterr().out
+    assert validate.main([str(out), "--pending"]) == 0
+
+
+def test_out_is_compared_by_identity_not_spelling(tmp_path):
+    """APFS is case-insensitive: `Registry` and `PENDING/x` are the live directories."""
+    root = Path(import_tier.__file__).resolve().parents[1]
+    src = tsv(tmp_path, GOOD)
+    for spelled in (root / "Registry", root / "PENDING" / "x", root / "pending" / ".." / "Registry"):
+        with pytest.raises(SystemExit):
+            import_tier.main([str(src), "--out", str(spelled), "--email", "x@example.org"])
+
+
+def test_a_symlink_into_registry_is_refused(tmp_path):
+    root = Path(import_tier.__file__).resolve().parents[1]
+    link = tmp_path / "link"
+    link.symlink_to(root / "registry")
+    src = tsv(tmp_path, GOOD)
+    with pytest.raises(SystemExit):
+        import_tier.main([str(src), "--out", str(link), "--email", "x@example.org"])
+    with pytest.raises(SystemExit):
+        import_tier.main([str(src), "--out", str(link / "new"), "--email", "x@example.org"])
+
+
+def test_a_row_the_schema_rejects_is_counted_and_no_sequence_is_printed(tmp_path, capsys):
+    bad = [*GOOD]
+    bad[1] = "ACGTQQQQACGTQQQQACGT"
+    counts = import_tier.import_tier(
+        tsv(tmp_path, bad), tmp_path / "t", email="x@example.org", get=Crossref()
+    )
+    assert counts.incomplete == 1 and counts.written == 0
+    seen = capsys.readouterr()
+    assert "QQQQ" not in seen.out + seen.err and "row 1" in seen.err
