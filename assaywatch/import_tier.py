@@ -1,0 +1,175 @@
+"""`assaywatch import-tier <tier-export.tsv>`: one draft entry per literature-mined set.
+
+The input is a tier export of LitWatch's candidates file (`retro.py set-queue`,
+`-candidates.tsv`): one row per candidate set, with the columns named in REQUIRED. Each
+row whose designer paper has a DOI that Crossref confirms becomes a draft entry in
+`--out` (default `local/tier/`, gitignored), flagged `literature_mined`, an open
+flag, so nothing mined can go live until a person has read the paper's own table.
+
+A row is skipped, and counted, when it is not a complete set with a target taxid
+(`incomplete`), when its designer has no DOI (`no_doi`), or when Crossref does not
+resolve the DOI (`unconfirmed`). An entry file already in `--out` is left alone
+(`existing`). The output is counts only: sequences never reach the terminal.
+
+`registry/` and `pending/` are refused as `--out`: a mined entry is reviewed in
+`local/tier/` and moved by a maintainer, never written straight into either.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from assaywatch import papers, registry
+from assaywatch.review import ReviewFlag
+from assaywatch.schema import Assay
+
+#: LitWatch's candidates-file columns this reads (setqueue.QueueRow, README `set-queue`).
+REQUIRED = (
+    "kind", "forward", "reverse", "probe", "designer", "designer_year",
+    "target_status", "taxid", "target_name", "amplicon",
+)  # fmt: skip
+ROOT = Path(__file__).resolve().parents[1]
+REFUSED = ("registry", "pending")
+
+NOTE = (
+    "Mined from the literature by a script: oligos and amplicon come from an in-silico "
+    "reading of the paper's text, not from a person reading its table. Read the paper's own "
+    "table before this entry goes anywhere."
+)
+
+
+@dataclass
+class Counts:
+    read: int = 0
+    written: int = 0
+    unconfirmed: int = 0
+    no_doi: int = 0
+    incomplete: int = 0
+    existing: int = 0
+
+    def line(self) -> str:
+        return (
+            f"read {self.read}, written {self.written}, skipped: unconfirmed {self.unconfirmed}, "
+            f"no_doi {self.no_doi}, incomplete {self.incomplete}, existing {self.existing}"
+        )
+
+
+def _check_out(out: Path) -> None:
+    resolved = out.resolve()
+    for base in {ROOT, Path.cwd().resolve()}:
+        for name in REFUSED:
+            guarded = base / name
+            if resolved == guarded or guarded in resolved.parents:
+                raise SystemExit(
+                    f"import-tier: refusing --out {out}: {name}/ is reviewed by hand, never written here"
+                )
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_")
+
+
+def _entry(row: dict[str, str], cit: papers.Citation, doi: str) -> dict:
+    year = int(row["designer_year"] or 0) or cit.year
+    author = cit.first_author
+    reference = f"{author} et al. {cit.year}. {cit.title}. {cit.journal}".strip()
+    probe = row["probe"].strip()
+    amplicon = int(row["amplicon"] or 0)
+    doc: dict = {
+        "id": "_".join(
+            p for p in (_slug(row["target_name"]), "mined", _slug(author), str(cit.year or "")) if p
+        ),
+        "name": f"{row['target_name']} (literature-mined, {author} {cit.year})",
+        "target": {"taxid": int(row["taxid"]), "taxon_name": row["target_name"]},
+        "chemistry": "hydrolysis_probe" if probe else "conventional",
+        "oligos": {"forward": {"seq": row["forward"]}, "reverse": {"seq": row["reverse"]}},
+        "citation": {
+            "doi": doi,
+            "design_year": year,
+            "doi_verified": True,
+            "reference": reference,
+        },
+        "status": "draft",
+        "needs_review": [{"flag": ReviewFlag.literature_mined.value, "note": NOTE}],
+    }
+    if probe:
+        doc["oligos"]["probe"] = {"seq": probe}
+    if amplicon > 0:
+        doc["amplicon_bp"] = amplicon
+    return doc
+
+
+def import_tier(
+    src: Path, out: Path, *, email: str, get: papers.Get | None = None, dry_run: bool = False
+) -> Counts:
+    _check_out(out)
+    get = get or papers.http()
+    with Path(src).open(newline="") as fh:
+        reader = csv.DictReader(fh, delimiter="\t")
+        missing = [c for c in REQUIRED if c not in (reader.fieldnames or [])]
+        if missing:
+            raise SystemExit(f"import-tier: {src} lacks columns {', '.join(missing)}")
+        rows = list(reader)
+    counts = Counts()
+    for row in rows:
+        counts.read += 1
+        if (
+            row["kind"] != "complete"
+            or not row["forward"]
+            or not row["reverse"]
+            or not row["taxid"].isdigit()
+            or row["taxid"] == "0"
+        ):
+            counts.incomplete += 1
+            continue
+        doi = row["designer"].strip()
+        if not doi.startswith("10."):
+            counts.no_doi += 1
+            continue
+        cit = papers.crossref(doi, get, email=email)
+        ok = False
+        if cit is not None:
+            reference = f"{cit.first_author} et al. {cit.year}"
+            ok, _ = papers.citation_matches(cit, cit.year, reference)
+        if cit is None or not ok:
+            counts.unconfirmed += 1
+            continue
+        doc = _entry(row, cit, doi)
+        assay = Assay.model_validate(doc)
+        path = Path(out) / f"{assay.id}.yaml"
+        if path.exists():
+            counts.existing += 1
+            continue
+        if not dry_run:
+            registry.write(assay, path)
+        counts.written += 1
+    return counts
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        prog="assaywatch import-tier",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    ap.add_argument(
+        "tier_export", type=Path, help="tier-export.tsv, from LitWatch's set-queue candidates file"
+    )
+    ap.add_argument(
+        "--out", type=Path, default=Path("local/tier"), help="where the drafts go (default local/tier/)"
+    )
+    ap.add_argument("--email", required=True, help="contact address for Crossref")
+    ap.add_argument("--dry-run", action="store_true", help="count what would be written; write nothing")
+    args = ap.parse_args(argv)
+    counts = import_tier(args.tier_export, args.out, email=args.email, dry_run=args.dry_run)
+    print(("dry run: " if args.dry_run else "") + counts.line())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

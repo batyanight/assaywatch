@@ -87,3 +87,7 @@ data/collection-dates/
 # assay-id rename log (local/rename-mapping.tsv), which the run-comparison
 # scripts read when it is present and skip when it is not.
 local/
+
+# LitWatch tier import: drafts to review, and its run output.
+local/tier/
+results-tier/

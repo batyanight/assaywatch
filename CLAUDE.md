@@ -106,3 +106,6 @@ cluster run, explain the job script / profile mechanics; Batya is learning HPC.
 
 ## Git
 Commit messages state the finding, not the activity (see `git log`).
+
+## LitWatch input
+LitWatch's set-queue files are Elsevier-derived and denied: AssayWatch reads only `tier-export.tsv` (`assaywatch import-tier`; home#481 item 2).

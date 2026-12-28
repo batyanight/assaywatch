@@ -75,6 +75,11 @@ class ReviewFlag(StrEnum):
     # The retrieval query changed after the last fetch, so the numbers
     # currently on this entry describe a different archive.
     retrieval_stale = "retrieval_stale"
+    # The entry was made by a script reading a paper's text (`assaywatch
+    # import-tier`), not by a person reading its table. Open because nothing
+    # mined may go live until a person has checked the oligos and the size
+    # against the paper's own table; the flag leaves when that is done.
+    literature_mined = "literature_mined"
     # An open question none of the above names. Requires a `note`; a filter
     # that returns this flag is asking "what has not been decided yet", and a
     # bare `curation_decision_pending` answers nothing. Watch its count: if it
@@ -168,6 +173,7 @@ OPEN: frozenset[ReviewFlag] = frozenset(
         ReviewFlag.do_not_use,
         ReviewFlag.not_validated,
         ReviewFlag.retrieval_stale,
+        ReviewFlag.literature_mined,
         ReviewFlag.curation_decision_pending,
     }
 )
