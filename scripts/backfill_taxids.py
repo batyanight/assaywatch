@@ -14,12 +14,47 @@ re-fetchable), so it is safe to run and re-run during development.
 
 import argparse
 import gzip
+import json
+import subprocess
 import sys
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
 from assaywatch import ncbi
 from assaywatch.score import load_config
+
+ASSEMBLY_PREFIXES = ("GCA_", "GCF_")
+
+
+def taxids_of_assemblies(accessions: list[str], batch: int = 500) -> dict[str, str]:
+    """{assembly accession: organism taxid} via `datasets summary genome accession`.
+
+    The `asm` archives list GCA_/GCF_ accessions with the accession as uid, so the
+    nuccore esummary below cannot see them. The taxid is the organism's own
+    (`organism.tax_id` of the Datasets report), the same field
+    assemblies.retrieve_assemblies writes into the `taxid` column of new archives.
+    The NCBI key, if any, reaches `datasets` through $NCBI_API_KEY and is not printed.
+    """
+    out: dict[str, str] = {}
+    for i in range(0, len(accessions), batch):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as tf:
+            tf.write("\n".join(accessions[i : i + batch]) + "\n")
+            tf.flush()
+            run = subprocess.run(
+                ["datasets", "summary", "genome", "accession", "--inputfile", tf.name, "--as-json-lines"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        for line in run.stdout.splitlines():
+            if not line.startswith("{"):
+                continue
+            rep = json.loads(line)
+            taxid = (rep.get("organism") or {}).get("tax_id")
+            if rep.get("accession") and taxid:
+                out[rep["accession"]] = str(taxid)
+    return out
 
 
 def backfill_taxids(cfg: dict, email: str, dry_run: bool = False) -> None:
@@ -67,6 +102,15 @@ def backfill_taxids(cfg: dict, email: str, dry_run: bool = False) -> None:
     if dry_run:
         print("(dry run: not fetching)")
         return
+
+    # Assembly accessions go through Datasets, everything else through esummary.
+    asm_accs = sorted(a for a in accession_to_uid if a.startswith(ASSEMBLY_PREFIXES))
+    for a in asm_accs:
+        del accession_to_uid[a]
+    if asm_accs:
+        found = taxids_of_assemblies(asm_accs)
+        acc_to_taxid.update(found)
+        print(f"Datasets: {len(found)} of {len(asm_accs)} assembly accessions resolved.")
 
     # Fetch taxids in batches via esummary
     uid_to_accs = defaultdict(list)

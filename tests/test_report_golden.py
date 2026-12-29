@@ -217,3 +217,40 @@ def test_the_unreviewed_label_is_on_every_start_here_row_in_both_renders(tmp_pat
 def test_the_registry_start_here_rows_carry_no_label(tmp_path):
     md, page = _render(tmp_path, footprints=True)
     assert "## Start here" in md and "Unreviewed" not in md and "Unreviewed" not in page
+
+
+def _strip_taxid_column(retrieved: Path) -> list[str]:
+    """Rewrite every fixture archive as production holds the old ones: no `taxid` column.
+    Returns the accessions, so a test can write a sidecar that covers some or all of them."""
+    accessions = []
+    for path in sorted(retrieved.rglob("*.meta.tsv.gz")):
+        with gzip.open(path, "rt") as fh:
+            rows = [ln.rstrip("\n").split("\t")[:-1] for ln in fh]
+        with gzip.open(path, "wt") as fh:
+            fh.writelines("\t".join(r) + "\n" for r in rows)
+        accessions += [r[1] for r in rows[1:]]
+    return accessions
+
+
+def _build_without_taxid_column(tmp_path: Path, sidecar_rows: int | None) -> None:
+    calls_path, retrieved = _inputs(tmp_path)
+    accessions = _strip_taxid_column(retrieved)
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
+    backfill = tmp_path / "backfill.tsv.gz"
+    with gzip.open(backfill, "wt") as fh:
+        fh.write("accession\ttaxid\n")
+        fh.writelines(f"{a}\t9\n" for a in sorted(accessions)[:sidecar_rows])
+    cfg["lineage"]["taxid_backfill"] = str(backfill)
+    build(calls_path, FIXTURES / "registry", retrieved, cfg, run_date="2026-11-01", today=date(2026, 11, 1))
+
+
+def test_a_partial_backfill_stops_the_report_when_archives_have_no_taxid_column(tmp_path):
+    """#30: production archives older than #33 carry no `taxid` column, and the 2026-10-18
+    sidecar held no `GCA_` row. Only the unit tests covered that path end to end; without the
+    guard those records silently lost their taxids and 25 statuses moved."""
+    with pytest.raises(FileNotFoundError, match=r"lacks \d+ accession"):
+        _build_without_taxid_column(tmp_path, sidecar_rows=5)
+
+
+def test_a_complete_backfill_lets_the_report_build_when_archives_have_no_taxid_column(tmp_path):
+    _build_without_taxid_column(tmp_path, sidecar_rows=None)
