@@ -504,6 +504,23 @@ def test_a_missing_backfill_is_fine_when_every_archive_carries_taxids(tmp_path):
     assert read_taxid_backfill({"taxid_backfill": "bf.tsv.gz"}, tmp_path) == {}
 
 
+def test_a_sidecar_without_the_archives_accessions_does_not_satisfy_the_guard(tmp_path):
+    """assaywatch#30: the guard fired only on a missing file, so a sidecar that held none of an
+    asm archive's accessions (the 2026-10-18 one holds no GCA_ row) masked the missing column."""
+    _meta(tmp_path / "1/asm/a.meta.tsv.gz", "accession\tcreated")  # one row, accession AB1.1
+    with gzip.open(tmp_path / "bf.tsv.gz", "wt") as fh:
+        fh.write("accession\ttaxid\nZZ9.1\t9\n")
+    with pytest.raises(FileNotFoundError, match=r"a\.meta\.tsv\.gz.*bf\.tsv\.gz lacks 1 accession"):
+        read_taxid_backfill({"taxid_backfill": "bf.tsv.gz"}, tmp_path)
+
+
+def test_a_sidecar_that_covers_the_archives_accessions_satisfies_the_guard(tmp_path):
+    _meta(tmp_path / "1/asm/a.meta.tsv.gz", "accession\tcreated")
+    with gzip.open(tmp_path / "bf.tsv.gz", "wt") as fh:
+        fh.write("accession\ttaxid\nAB1.3\t9\n")  # the sidecar's version suffix may differ
+    assert read_taxid_backfill({"taxid_backfill": "bf.tsv.gz"}, tmp_path) == {"AB1": 9}
+
+
 def test_a_lineage_keeps_its_taxid_whichever_label_form_it_carries():
     """Why this exists (2026-11-10). `LineageStats.taxid` was parsed only out of the bare
     `taxid_10245` label, and `name_lineages_from_taxonomy` relabels almost every lineage

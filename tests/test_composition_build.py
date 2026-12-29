@@ -120,13 +120,11 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
     with gzip.open(group / "2026-01-01.fasta.gz", "wt") as fh:
         for rid, seq in fasta:
             fh.write(f">{rid}\n{seq}\n")
-    # This metadata has no taxid column, so the verdict path requires the sidecar to exist.
-    with gzip.open(tmp_path / "retrieved" / ".meta.taxid.backfill.tsv.gz", "wt") as fh:
-        fh.write("accession\ttaxid\n")
+    # An empty taxid column: no record has a taxid, and the guard (#30) is satisfied without a sidecar.
     with gzip.open(group / "2026-01-01.meta.tsv.gz", "wt") as fh:
-        fh.write("uid\taccession\tcreated\tupdated\tlength\ttitle\n")
+        fh.write("uid\taccession\tcreated\tupdated\tlength\ttitle\ttaxid\n")
         for row in meta:
-            fh.write("\t".join(row) + "\n")
+            fh.write("\t".join(row) + "\t\n")
     calls_path = tmp_path / "2026-01-01" / "calls.tsv"
     calls_path.parent.mkdir()
     calls_path.write_text("\n".join("\t".join(r) for r in calls) + "\n")
