@@ -48,6 +48,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import unicodedata
 import urllib.parse
 from collections.abc import Callable
@@ -248,7 +249,12 @@ def _ua(email: str) -> dict[str, str]:
 
 
 def _json(get: Get, url: str, headers: dict[str, str]) -> Any | None:
-    status, _ctype, body = get(url, headers)
+    return _parse_reply(get(url, headers))
+
+
+def _parse_reply(reply: tuple[int, str, bytes]) -> Any | None:
+    """The JSON body of a 200 reply, or None for any other status or a body that is not JSON."""
+    status, _ctype, body = reply
     if status != 200:
         return None
     try:
@@ -296,13 +302,42 @@ def parse_crossref(message: dict[str, Any]) -> Citation:
     )
 
 
+# Waits before each retry of a transient Crossref failure (#48). A tier pilot lost 2 of
+# 20 real DOIs to one-off failures that passed when rerun; 1 + 2 + 4 s rides out a
+# rate-limit reply or a brief outage without stalling a run for long.
+_RETRY_DELAYS = (1.0, 2.0, 4.0)
+_sleep = time.sleep
+
+
+def _transient(status: int) -> bool:
+    """A reply that says nothing about the DOI: no connection (0), rate limited, server error."""
+    return status == 0 or status == 429 or status >= 500
+
+
 def crossref(doi: str, get: Get, *, email: str) -> Citation | None:
-    """Crossref's record for a DOI, or None when it does not resolve."""
+    """Crossref's record for a DOI, or None when it does not resolve.
+
+    Status 0, 429 and 5xx are retried after the waits in `_RETRY_DELAYS`; a failure that
+    outlasts them, or any other non-200 reply such as 404, returns None.
+    """
+    return _crossref_lookup(doi, get, email=email)[0]
+
+
+def _crossref_lookup(doi: str, get: Get, *, email: str) -> tuple[Citation | None, bool]:
+    """`crossref`'s answer, and whether a None means Crossref never answered (transient)
+    rather than that it said no. import-tier counts the two apart (#48)."""
     url = CROSSREF + urllib.parse.quote(doi, safe="") + "?mailto=" + urllib.parse.quote(email)
-    data = _json(get, url, _ua(email))
-    if not data or "message" not in data:
-        return None
-    return parse_crossref(data["message"])
+    headers = _ua(email)
+    reply = get(url, headers)
+    for delay in _RETRY_DELAYS:
+        if not _transient(reply[0]):
+            break
+        _sleep(delay)
+        reply = get(url, headers)
+    data = _parse_reply(reply)
+    if not isinstance(data, dict) or "message" not in data:
+        return None, _transient(reply[0])
+    return parse_crossref(data["message"]), False
 
 
 def _fold(text: str) -> str:

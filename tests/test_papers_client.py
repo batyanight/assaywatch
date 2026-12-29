@@ -103,6 +103,29 @@ def test_a_doi_crossref_does_not_know_is_none():
     assert papers.crossref("10.1/nope", Get(), email="me@example.org") is None
 
 
+def test_crossref_retries_429_and_5xx_with_backoff_and_not_404(monkeypatch):
+    """#48: status 0, 429 and 5xx are retried after 1, 2 and 4 s; a 404 is asked once."""
+    pauses: list[float] = []
+    monkeypatch.setattr(papers, "_sleep", pauses.append)
+    replies = iter([(429, "", b""), (503, "", b""), (200, "application/json", json.dumps(CROSSREF).encode())])
+    asked: list[str] = []
+
+    def flaky(url, headers):
+        asked.append(url)
+        return next(replies)
+
+    c = papers.crossref(DOI, flaky, email="me@example.org")
+    assert c is not None and len(asked) == 3 and pauses == [1.0, 2.0]
+
+    pauses.clear()
+    assert papers._crossref_lookup("10.1/nope", Get(), email="me@example.org") == (None, False)
+    assert pauses == []
+
+    down = lambda url, headers: (0, "", b"no route")  # noqa: E731
+    assert papers._crossref_lookup(DOI, down, email="me@example.org") == (None, True)
+    assert pauses == [1.0, 2.0, 4.0]
+
+
 def test_citation_matches_wants_the_first_author_in_the_reference_and_a_year_within_one():
     c = papers.parse_crossref(CROSSREF["message"])
     ok, summary = papers.citation_matches(c, 2023, "Rossi F, Del Matto I. 2024. Microorganisms 12:1105")

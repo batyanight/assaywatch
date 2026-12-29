@@ -161,3 +161,64 @@ def test_a_row_the_schema_rejects_is_counted_and_no_sequence_is_printed(tmp_path
     assert counts.incomplete == 1 and counts.written == 0
     seen = capsys.readouterr()
     assert "QQQQ" not in seen.out + seen.err and "row 1" in seen.err
+
+
+# --- transient Crossref failures (#48) ---
+
+
+class Flaky(Crossref):
+    """Fails the first `fails` requests with `status`, then answers as `Crossref` does."""
+
+    def __init__(self, status: int, fails: int = 1) -> None:
+        super().__init__()
+        self.status, self.fails, self.seen = status, fails, 0
+
+    def __call__(self, url, headers):
+        if self.seen < self.fails:
+            self.seen += 1
+            self.calls.append(url)
+            return self.status, "text/plain", b""
+        return super().__call__(url, headers)
+
+
+@pytest.fixture(autouse=True)
+def slept(monkeypatch):
+    """No real waits: every pause is recorded instead.
+
+    Autouse, because a test that imports several rows pays the pacing sleep
+    between them whether or not it asks for this fixture.
+    """
+    from assaywatch import papers
+
+    pauses: list[float] = []
+    monkeypatch.setattr(papers, "_sleep", pauses.append)
+    return pauses
+
+
+@pytest.mark.parametrize("status", [429, 503, 0])
+def test_a_transient_failure_is_retried_and_the_row_written(tmp_path, slept, status):
+    get = Flaky(status)
+    counts = import_tier.import_tier(tsv(tmp_path, GOOD), tmp_path / "tier", email="x@example.org", get=get)
+    assert counts.written == 1 and counts.unconfirmed == 0 and counts.transient == 0
+    assert len(get.calls) == 2
+    assert slept  # it waited before the retry
+
+
+def test_a_404_is_not_retried_and_the_row_is_unconfirmed(tmp_path, slept):
+    get = Crossref()
+    counts = import_tier.import_tier(tsv(tmp_path, BAD), tmp_path / "tier", email="x@example.org", get=get)
+    assert counts.unconfirmed == 1 and counts.transient == 0
+    assert len(get.calls) == 1
+
+
+def test_a_failure_that_outlasts_the_retries_counts_as_transient(tmp_path, slept):
+    get = Flaky(503, fails=99)
+    counts = import_tier.import_tier(tsv(tmp_path, GOOD), tmp_path / "tier", email="x@example.org", get=get)
+    assert counts.written == 0 and counts.transient == 1 and counts.unconfirmed == 0
+    assert "transient 1" in counts.line()
+
+
+def test_requests_are_paced(tmp_path, slept):
+    get = Crossref()
+    import_tier.import_tier(tsv(tmp_path, GOOD, PROBED), tmp_path / "tier", email="x@example.org", get=get)
+    assert len(get.calls) == 2 and len(slept) >= 1 and all(p > 0 for p in slept)

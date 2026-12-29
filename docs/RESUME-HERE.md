@@ -1,4 +1,17 @@
-# Resume point, 2026-11-11 (v0.3.0 is out)
+# Resume point, 2026-12-28 (the unreviewed tier, spec #41)
+
+**Current state.** Done when: the weekly run scores the 2,806 tier-export sets in a separate tier, and the
+report labels them unreviewed (Batya, 2026-12-28).
+
+- Merged: `import-tier`, the `literature_mined` flag, the report label and `weekly_run.sh --tier` (#42, #43),
+  the CI fix (#47), `validate --tier registry|unreviewed` (#49). Tier files and results stay local and
+  gitignored (`local/tier/`, `results-tier/`, `data/retrieved-tier/`), never on the site.
+- This PR (#48): Crossref lookups retry status 0, 429 and 5xx (1, 2, 4 s); `import-tier` counts what outlasts
+  the retries as `transient`, apart from `unconfirmed`, and asks Crossref once a second. Before a full tier
+  import, rerun the pilot's two transient DOIs.
+- Pilot #44 (20 groups, seed 44; 18 imported before this fix) reran on the Air on 2026-12-28 with composition
+  included; its numbers and the projection to 2,806 sets are on #44 and #41.
+- Held: PR #40 (stricter taxid guard, #30 item 3) until one report runs on the Mac with it.
 
 **v0.3.0 is released**: `main` at `138ce37`, tag `v0.3.0`, Zenodo 10.5281/zenodo.24143615, Pages deployed,
 the weekly job running again on Sundays. `docs/journal/2026-11-11-frozen-run-check.md` is the record of

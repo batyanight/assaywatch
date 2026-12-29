@@ -8,7 +8,10 @@ flag, so nothing mined can go live until a person has read the paper's own table
 
 A row is skipped, and counted, when it is not a complete set with a target taxid
 (`incomplete`), when its designer has no DOI (`no_doi`), or when Crossref does not
-resolve the DOI (`unconfirmed`). An entry file already in `--out` is left alone
+resolve the DOI (`unconfirmed`: Crossref's 404, or a record that does not match). A
+lookup that still fails after `papers.crossref`'s retries with no answer about the DOI
+(no connection, 429, 5xx) is counted as `transient` instead: rerun the import for those
+rows. Requests are paced `_PACE_S` apart. An entry file already in `--out` is left alone
 (`existing`). The output is counts only: sequences never reach the terminal.
 
 In a tier entry `doi_verified: true` means only that Crossref resolves the DOI LitWatch
@@ -39,6 +42,9 @@ REQUIRED = (
     "target_status", "taxid", "target_name", "amplicon",
 )  # fmt: skip
 ROOT = Path(__file__).resolve().parents[1]
+#: Seconds between Crossref lookups (#48): the one rate measured, 100 lookups at 1 a second
+#: with every reply an answer. 2,806 rows take at least 2,806 s (47 minutes) plus latency.
+_PACE_S = 1.0
 REFUSED = ("registry", "pending")
 
 NOTE = (
@@ -57,11 +63,13 @@ class Counts:
     no_doi: int = 0
     incomplete: int = 0
     existing: int = 0
+    transient: int = 0
 
     def line(self) -> str:
         return (
             f"read {self.read}, written {self.written}, skipped: unconfirmed {self.unconfirmed}, "
-            f"no_doi {self.no_doi}, incomplete {self.incomplete}, existing {self.existing}"
+            f"no_doi {self.no_doi}, incomplete {self.incomplete}, existing {self.existing}, "
+            f"transient {self.transient}"
         )
 
 
@@ -125,6 +133,7 @@ def import_tier(
             raise SystemExit(f"import-tier: {src} lacks columns {', '.join(missing)}")
         rows = list(reader)
     counts = Counts()
+    asked = False
     for row in rows:
         counts.read += 1
         if (
@@ -140,7 +149,13 @@ def import_tier(
         if not doi.startswith("10."):
             counts.no_doi += 1
             continue
-        cit = papers.crossref(doi, get, email=email)
+        if asked:
+            papers._sleep(_PACE_S)
+        asked = True
+        cit, transient = papers._crossref_lookup(doi, get, email=email)
+        if transient:
+            counts.transient += 1
+            continue
         ok = False
         if cit is not None:
             reference = f"{cit.first_author} et al. {cit.year}"
