@@ -261,3 +261,16 @@ def test_every_dataclass_and_signature_default_matches_the_model():
         if have != want:
             offenders.append(f"{getattr(obj, '__qualname__', obj)}.{name} = {have!r}, model {key} = {want!r}")
     assert not offenders, "\n".join(offenders)
+
+
+def test_tier_defaults_to_registry_and_only_names_two_tiers():
+    assert validated(raw())["tier"] == "registry"
+    assert validated({**raw(), "tier": "unreviewed"})["tier"] == "unreviewed"
+    with pytest.raises(ValueError):
+        validated({**raw(), "tier": "curated"})
+
+
+def test_config_yaml_sets_and_documents_the_tier_key():
+    lines = (ROOT / "config.yaml").read_text().splitlines()
+    at = lines.index("tier: registry")
+    assert "unreviewed" in " ".join(lines[max(0, at - 8) : at])

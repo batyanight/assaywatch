@@ -8,7 +8,7 @@
     [`GLOSSARY.md`](https://github.com/batyanight/assaywatch/blob/main/GLOSSARY.md)
     propagate here.
     Terms are cross-linked: the first mention of another defined term in a
-    definition links to it (173 links).
+    definition links to it (178 links).
     `status` is defined by more than one entry and so
     deliberately not linked.
 
@@ -55,6 +55,8 @@ word for a concept.
 **status (active, draft, deprecated)**{: #term-status } — registry lifecycle; only a maintainer sets `active`, and an entry in `registry/` must also carry `doi_verified: true` (`schema.py` `Status`).
 
 **pending entry**{: #term-pending-entry } — an [assay](#term-assay) YAML waiting for a verified DOI; it sits in `pending/`, is never screened, and is checked with `python -m assaywatch.validate pending --pending` (`CLAUDE.md`).
+
+**literature_mined**{: #term-literature-mined } — open [review flag](#term-review-flag) on a draft entry written by `assaywatch import-tier` from a LitWatch tier export: a script read the oligos and size from a paper's text and a person has not yet checked them against its table (`review.py`, `import_tier.py`).
 
 **review flag (needs_review)**{: #term-review-flag } — a controlled-vocabulary tag on an entry that can be filtered on, e.g. `oligos_read_from_figure`, `not_screenable`, `thin_evidence`; the specifics of one case go in prose, not the [flag](#term-flag) (`review.py`).
 
@@ -113,6 +115,8 @@ word for a concept.
 **engine (budget, serial)**{: #term-engine } — how [oligo](#term-oligo) penalties combine: `budget` sums them against `detect_max`/`reduced_max`; `serial` judges each oligo alone and the worst decides (`scoring.engine`).
 
 **degeneracy**{: #term-degeneracy } — the pool size of a degenerate [oligo](#term-oligo) (product of its ambiguity-code multiplicities); reported with `tiers` negligible, moderate, high, never penalized (`degeneracy.py`, `config.yaml degeneracy:`).
+
+**report tier**{: #term-report-tier } — `tier: registry | unreviewed` in `config.yaml`: which kind of registry a run screens. With `unreviewed`, the report title and every [assay](#term-assay) row read "Unreviewed: literature-mined, not checked by a curator" (`scripts/weekly_run.sh --tier`). Not the [degeneracy](#term-degeneracy) tier, which grades an [oligo](#term-oligo)'s pool size (`degeneracy.tiers`), and not [tier-2](#term-tier-2) validation.
 
 **degenerate base**{: #term-degenerate-base } — an IUPAC ambiguity code written in an [oligo](#term-oligo), synthesised as a mixture; inosine is kept in `seq_as_written` (`iupac.py`, `schema.py`).
 

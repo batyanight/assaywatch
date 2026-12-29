@@ -23,6 +23,10 @@ STAGES: dict[str, tuple[str, str]] = {
         "assaywatch.curate",
         "run the curation chain on an entry: verify, measure, fill in, list what is left",
     ),
+    "import-tier": (
+        "assaywatch.import_tier",
+        "turn a LitWatch tier export into draft entries flagged literature_mined",
+    ),
     "credentials": (
         "assaywatch.credentials",
         "find the NCBI key and, with --check, ask NCBI whether it works",

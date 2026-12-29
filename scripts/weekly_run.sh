@@ -11,6 +11,8 @@
 #   scripts/weekly_run.sh --live          # the real run (refuses a dirty tree under the hashed paths)
 #   scripts/weekly_run.sh --live --cores 8
 #   scripts/weekly_run.sh --live --allow-dirty   # override the dirty-tree refusal, knowingly
+#   scripts/weekly_run.sh --tier          # after the registry run, the same pipeline again on
+#                                         # local/tier/ into results-tier/, labelled unreviewed
 #
 # WHY DRY RUN IS THE DEFAULT. A live run reaches eutils.ncbi.nlm.nih.gov and
 # api.ncbi.nlm.nih.gov, needs a contact address and an API key, and writes
@@ -24,12 +26,14 @@ set -euo pipefail
 CORES=4
 LIVE=0
 ALLOW_DIRTY=0
+TIER=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --live) LIVE=1; shift ;;
     --allow-dirty) ALLOW_DIRTY=1; shift ;;
+    --tier) TIER=1; shift ;;
     --cores) CORES="$2"; shift 2 ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -50,6 +54,16 @@ if [[ ! -x "$CONDA" ]]; then
 fi
 RUN=("$CONDA" run --no-capture-output -n assaywatch)
 
+# The unreviewed tier: the same pipeline, pointed at the literature-mined entries in
+# local/tier/ with its own results directory, and labelled so in every report it writes.
+# Its own retrieval directory too: retrieval is incremental by mdat and keeps a run record, so
+# sharing data/retrieved/ would mix the two sets' archives and their runs/{date}.json.
+TIER_CONFIG=(registry_dir=local/tier results_dir=results-tier retrieved_dir=data/retrieved-tier tier=unreviewed)
+if [[ "$TIER" -eq 1 && ! -d "$REPO/local/tier" ]]; then
+  echo "--tier needs the unreviewed entries in local/tier/, which does not exist" | tee -a "$LOG" >&2
+  exit 1
+fi
+
 {
   echo "=== $(date -Iseconds) weekly run, live=$LIVE, cores=$CORES ==="
 
@@ -61,6 +75,10 @@ RUN=("$CONDA" run --no-capture-output -n assaywatch)
   if [[ "$LIVE" -eq 0 ]]; then
     echo "--- DRY RUN (no fetch, no screen; pass --live to run for real) ---"
     "${RUN[@]}" snakemake -n --cores "$CORES" ${EMAIL:+--config email="$EMAIL"}
+    if [[ "$TIER" -eq 1 ]]; then
+      echo "--- DRY RUN, second run: tier unreviewed ---"
+      "${RUN[@]}" snakemake -n --cores "$CORES" --config ${EMAIL:+email="$EMAIL"} "${TIER_CONFIG[@]}"
+    fi
     echo "--- dry run finished; nothing was fetched or written ---"
     exit 0
   fi
@@ -123,5 +141,21 @@ RUN=("$CONDA" run --no-capture-output -n assaywatch)
   # what this script was written for.
   echo "--- what changed since the previous run ---"
   "${RUN[@]}" python scripts/report_diff.py --quiet || true
+
+  # The tier pass comes last, after the registry run's output is complete, and a failure in
+  # it is reported as such: it must neither abort silently nor read as a failed registry run.
+  if [[ "$TIER" -eq 1 ]]; then
+    echo "--- second run: tier unreviewed (local/tier -> results-tier) ---"
+    set +e
+    caffeinate -i "${RUN[@]}" snakemake --cores "$CORES" --rerun-incomplete \
+      --config email="$EMAIL" "${TIER_CONFIG[@]}"
+    TIER_RC=$?
+    set -e
+    if [[ "$TIER_RC" -ne 0 ]]; then
+      echo "registry pass OK; tier pass FAILED (exit $TIER_RC)" >&2
+      echo "=== $(date -Iseconds) done, tier pass failed ==="
+      exit "$TIER_RC"
+    fi
+  fi
   echo "=== $(date -Iseconds) done ==="
 } 2>&1 | tee -a "$LOG"

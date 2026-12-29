@@ -185,6 +185,8 @@ Read these before trusting a status.
 | [`journal/2026-10-19-conventional-override-validation.md`](journal/2026-10-19-conventional-override-validation.md) | the per-chemistry override, tried and reverted |
 | [`journal/2026-10-19-pan-family-cases.md`](journal/2026-10-19-pan-family-cases.md), [`journal/2026-10-20-pan-family-override.md`](journal/2026-10-20-pan-family-override.md) | pan-family assays and the lineage override |
 | [`journal/2026-10-19-orthopox-ati-vaccinia.md`](journal/2026-10-19-orthopox-ati-vaccinia.md) | the hand-checked false positive that patent records caused |
+| [`journal/2026-12-15-fda-mismatch-calibration-comparison.md`](journal/2026-12-15-fda-mismatch-calibration-comparison.md) | the scoring model set beside Knight 2025 and Otwell 2025, the FDA-led measured mismatch work (#32) |
+| [`journal/2026-12-28-knight-2025-supplement.md`](journal/2026-12-28-knight-2025-supplement.md) | **Knight 2025's supplement holds 228 templates with marked binding sites and measured Ct at four copy numbers, CC BY** (#35) |
 
 ## Bench panels: the only truth below the assay level
 

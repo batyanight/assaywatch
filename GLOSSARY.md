@@ -44,6 +44,8 @@ word for a concept.
 
 **pending entry** — an assay YAML waiting for a verified DOI; it sits in `pending/`, is never screened, and is checked with `python -m assaywatch.validate pending --pending` (`CLAUDE.md`).
 
+**literature_mined** — open review flag on a draft entry written by `assaywatch import-tier` from a LitWatch tier export: a script read the oligos and size from a paper's text and a person has not yet checked them against its table. Open, so it keeps the entry out of `registry/`, but it does not withhold a status: an unreviewed-tier report scores the entry and labels its row (`report._SCORED_THOUGH_OPEN`; Batya, 2026-12-28, #41) (`review.py`, `import_tier.py`).
+
 **review flag (needs_review)** — a controlled-vocabulary tag on an entry that can be filtered on, e.g. `oligos_read_from_figure`, `not_screenable`, `thin_evidence`; the specifics of one case go in prose, not the flag (`review.py`).
 
 **nested protocol** — a nested or semi-nested protocol, stored as one entry per round, each screened as an independent assay and then cross-warned (`nested.py`).
@@ -101,6 +103,8 @@ word for a concept.
 **engine (budget, serial)** — how oligo penalties combine: `budget` sums them against `detect_max`/`reduced_max`; `serial` judges each oligo alone and the worst decides (`scoring.engine`).
 
 **degeneracy** — the pool size of a degenerate oligo (product of its ambiguity-code multiplicities); reported with `tiers` negligible, moderate, high, never penalized (`degeneracy.py`, `config.yaml degeneracy:`).
+
+**report tier** — `tier: registry | unreviewed` in `config.yaml`: which kind of registry a run screens. With `unreviewed`, the report title and every assay row read "Unreviewed: literature-mined, not checked by a curator" (`scripts/weekly_run.sh --tier`). Not the degeneracy tier, which grades an oligo's pool size (`degeneracy.tiers`), and not tier-2 validation.
 
 **degenerate base** — an IUPAC ambiguity code written in an oligo, synthesised as a mixture; inosine is kept in `seq_as_written` (`iupac.py`, `schema.py`).
 

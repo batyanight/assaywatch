@@ -27,6 +27,11 @@
 registry_dir: registry
 retrieved_dir: data/retrieved
 results_dir: results
+# Which kind of registry this run screens. `registry` is the curated registry/. `unreviewed`
+# is for the literature-mined set (scripts/weekly_run.sh --tier sets it, with registry_dir and
+# results_dir): the report title and every assay row then read "Unreviewed: literature-mined,
+# not checked by a curator". Hashed into the report rule like the other report settings.
+tier: registry
 
 scoring:
   # WHY POSITION MATTERS. A polymerase extends from a primer's 3' end, so a

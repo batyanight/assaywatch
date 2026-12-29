@@ -599,6 +599,15 @@ def nested_section(
 # CONTENT is decided once.
 
 
+#: What a report of the `unreviewed` tier says about itself, in its title and on every assay row.
+UNREVIEWED_LABEL = "Unreviewed: literature-mined, not checked by a curator"
+
+
+def tier_label(cfg: dict[str, Any] | None) -> str:
+    """The label for this run's tier; empty for the curated registry, so its bytes do not move."""
+    return UNREVIEWED_LABEL if (cfg or {}).get("tier") == "unreviewed" else ""
+
+
 @dataclass(frozen=True)
 class StatusRow:
     """One assay in one status table. Values, not text."""
@@ -627,11 +636,29 @@ class HeldOutRow:
     reasons: tuple[tuple[str, str], ...]  # (flag, note) in the order the entry gives
 
 
+def _labelled_reasons(
+    why: tuple[tuple[str, str], ...], cfg: dict[str, Any] | None
+) -> tuple[tuple[str, str], ...]:
+    """Held-out reasons with the tier label on the first, so the assay's row carries it once."""
+    if not tier_label(cfg) or not why:
+        return why
+    return ((why[0][0], _labelled(why[0][1], cfg)), *why[1:])
+
+
 def map_is_withheld(assay: Assay | None) -> bool:
     """Is this assay held out AND its mismatch map unsafe to draw? See `review.MAP_HIDDEN`."""
     from assaywatch.review import MAP_HIDDEN
 
     return any(ReviewFlag(flag) in MAP_HIDDEN for flag, _ in held_out_reasons(assay))
+
+
+#: Open flags that keep an entry out of `registry/` but do not withhold its status.
+#: `literature_mined` is the unreviewed tier's own flag: a status for each mined set is the
+#: tier's purpose, and every row of that run carries the unreviewed label (`tier_label`)
+#: instead (Batya, 2026-12-28, #41; pilot #44 showed all 14 screened tier entries
+#: "not scoreable" without this). It cannot reach a curated run unlabelled:
+#: `validate --tier registry` refuses any entry that carries it.
+_SCORED_THOUGH_OPEN: frozenset[ReviewFlag] = frozenset({ReviewFlag.literature_mined})
 
 
 def held_out_reasons(assay: Assay | None) -> tuple[tuple[str, str], ...]:
@@ -651,7 +678,9 @@ def held_out_reasons(assay: Assay | None) -> tuple[tuple[str, str], ...]:
       things a human still has to answer. `Mycoplasma_16S_unpublished`
       carries `do_not_use` and was reported **Low Coverage, 78.3%**, while
       docs/validation-cases.tsv records van Kuppeveld 1994 finding it working on
-      104 cell cultures with no false negatives.
+      104 cell cultures with no false negatives. The one exception is
+      `literature_mined` (`_SCORED_THOUGH_OPEN`): open, but scored, because its
+      run labels every row unreviewed and `build` refuses it in an unlabelled run.
 
     An assay here keeps its screen -- the calls table is unchanged, and the
     nested, degeneracy and per-lineage tables still use it -- but it gets no
@@ -671,7 +700,8 @@ def held_out_reasons(assay: Assay | None) -> tuple[tuple[str, str], ...]:
     out = [
         (i.flag.value, i.note or "")
         for i in (assay.needs_review or [])
-        if i.is_open or i.flag in (ReviewFlag.not_screenable, ReviewFlag.do_not_use)
+        if (i.is_open and i.flag not in _SCORED_THOUGH_OPEN)
+        or i.flag in (ReviewFlag.not_screenable, ReviewFlag.do_not_use)
     ]
     # One flag can be both open and unscoreable (`do_not_use` is), so de-duplicate
     # on the flag while keeping the first note given for it.
@@ -887,6 +917,7 @@ class ReportModel:
     n_nests: int = 0
     nest_counts: list[tuple[str, int]] = field(default_factory=list)
     nest_sections: list[tuple[str, list[StatusRow]]] = field(default_factory=list)
+    tier_label: str = ""
 
 
 def collection_lens_rows(
@@ -1442,6 +1473,12 @@ def _duplication_cell(a: AssayDrift) -> str:
     return "fails: " + ",".join(a.cluster_failures)
 
 
+def _labelled(note: str, cfg: dict[str, Any] | None) -> str:
+    """`note` with the tier label in front, when the tier has one."""
+    label = tier_label(cfg)
+    return f"{label}. {note}" if label and note else (label or note)
+
+
 def _status_row(
     a: AssayDrift, assays: dict[str, Assay], twins: dict[str, list[str]], cfg: dict[str, Any] | None
 ) -> StatusRow:
@@ -1458,7 +1495,7 @@ def _status_row(
         baseline=(a.baseline_fraction, a.baseline_evaluable) if a.baseline_evaluable else None,
         degeneracy=(deg.total_fold, deg.tier(cfg)) if deg else None,
         duplication=_duplication_cell(a),
-        note=_note_for(a, twins, assay),
+        note=_labelled(_note_for(a, twins, assay), cfg),
         drift=a,
     )
 
@@ -1628,7 +1665,7 @@ def build_model(
             assay_id=aid,
             assay_name=(assays[aid].name if aid in assays else ""),
             entry=(assays[aid].status.value if aid in assays else "?"),
-            reasons=why,
+            reasons=_labelled_reasons(why, cfg),
         )
         for aid, why in sorted(held.values())
     ]
@@ -1671,6 +1708,7 @@ def build_model(
         ]
         nest_counts = [(s, len(rows)) for s, rows in nest_sections]
     return ReportModel(
+        tier_label=tier_label(cfg),
         nest_sections=nest_sections,
         nest_counts=nest_counts,
         n_nests=sum(n for _, n in nest_counts),
@@ -1832,7 +1870,7 @@ def _plain_summary(m: ReportModel) -> list[str]:
 
 
 def markdown_from(m: ReportModel, assays: dict[str, Assay], cfg: dict[str, Any] | None = None) -> str:
-    out = [f"# AssayWatch report — {m.run_date}", ""]
+    out = [f"# AssayWatch report — {m.run_date}" + (f" ({m.tier_label})" if m.tier_label else ""), ""]
     counts = ", ".join(f"{n} {s}" for s, n in m.counts)
     held = (
         f" {len(m.held_out)} further screened assays are not scoreable and carry no status."
@@ -1878,8 +1916,9 @@ def markdown_from(m: ReportModel, assays: dict[str, Assay], cfg: dict[str, Any] 
             status_of = {r.assay_id: s for s, rows in m.sections for r in rows}
             for r in tr.rows:
                 frac, ci, base, _ = _md_cells(r)
+                tag = f" ({m.tier_label})" if m.tier_label else ""
                 out.append(
-                    f"| `{md(r.assay_id)}` | {status_of.get(r.assay_id, '')} | {frac} | {ci} "
+                    f"| `{md(r.assay_id)}`{tag} | {status_of.get(r.assay_id, '')} | {frac} | {ci} "
                     f"| {r.evaluable} | {base} |"
                 )
             out.append("")
@@ -2283,11 +2322,12 @@ def _md_code(text: str) -> str:
 
 def html_from(m: ReportModel, figures: dict[str, str] | None = None) -> str:
     e = html.escape
+    tier_suffix = e(f" ({m.tier_label})") if m.tier_label else ""
     parts = [
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width, initial-scale=1'>",
-        f"<title>AssayWatch — {e(m.run_date)}</title><style>{CSS}</style></head><body>",
-        f"<h1>AssayWatch report</h1><p class='muted'>{e(m.run_date)}</p>",
+        f"<title>AssayWatch — {e(m.run_date)}{tier_suffix}</title><style>{CSS}</style></head><body>",
+        f"<h1>AssayWatch report{tier_suffix}</h1><p class='muted'>{e(m.run_date)}</p>",
         f"<p class='lead'>{e(m.registry_line)}</p>",
         (f"<p class='muted'>{e(m.freshness_line)}</p>" if m.freshness_line else ""),
         "<p class='lead'>Detected means predicted to amplify. The denominator is evaluable "
@@ -2356,9 +2396,10 @@ def html_from(m: ReportModel, figures: dict[str, str] | None = None) -> str:
             status_of = {r.assay_id: s for s, rows in m.sections for r in rows}
             for r in tr.rows:
                 frac, ci, base, _ = _html_cells(r)
+                tag = f"<br><span class='muted'>{e(m.tier_label)}</span>" if m.tier_label else ""
                 parts.append(
                     f"<tr><td>{_assay_cell(r.assay_id, has_detail)}<br><span class='muted'>"
-                    f"{e(r.assay_name)}</span></td><td>{e(status_of.get(r.assay_id, ''))}</td>"
+                    f"{e(r.assay_name)}</span>{tag}</td><td>{e(status_of.get(r.assay_id, ''))}</td>"
                     f"<td>{frac}</td><td>{ci}</td><td>{r.evaluable}</td><td>{base}</td></tr>"
                 )
             parts.append("</table>")
@@ -2870,6 +2911,21 @@ def build(
         # A deprecated assay is not screened, so it is not a coverage gap either.
         if a.status.value != "deprecated":
             taxa[a.id] = (a.target.taxid, a.target.taxon_name)
+
+    # A literature_mined entry is scored (`_SCORED_THOUGH_OPEN`) only because every row of
+    # its run carries the unreviewed label. A hand-run report skips the validate rule, so
+    # refuse here too rather than print a mined status unlabelled.
+    if not tier_label(cfg):
+        mined = sorted(
+            aid
+            for aid, a in assays.items()
+            if any(i.flag in _SCORED_THOUGH_OPEN for i in (a.needs_review or []))
+        )
+        if mined:
+            raise SystemExit(
+                f"report: {len(mined)} entries carry literature_mined (first: {mined[0]}); "
+                "run the report with tier: unreviewed, or curate them and remove the flag"
+            )
 
     calls = load_calls_as_reported(calls_path, assays, cfg)
     dates = read_dates(retrieved)

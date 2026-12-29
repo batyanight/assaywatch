@@ -44,6 +44,7 @@ from assaywatch.timing import (
     RunManifest,
     clear_run_marker,
     heartbeat,
+    _state_dir_for,
     resolve_run_date,
     screen_core_seconds,
     screen_workers,
@@ -54,6 +55,7 @@ from assaywatch.timing import (
 from assaywatch.settings import Settings
 from assaywatch.signature import screen_key
 from assaywatch.triggers import source_names
+from assaywatch.registry import _mined_blocks
 from assaywatch.validate import iter_files, load_assay, not_live_because
 
 configfile: "config.yaml"
@@ -100,7 +102,7 @@ REGISTRY = config.get("registry_dir", "registry")
 # data/retrieved/runs/2026-10-18.json while the targets still pointed at
 # results/2026-10-17/. Every screen was cached and correct; the run failed on
 # a MissingOutputException anyway.
-_STATE_DIR = Path(workflow.basedir) / ".snakemake"
+_STATE_DIR = _state_dir_for(Path(workflow.basedir) / ".snakemake", RESULTS)
 # Read-only at parse time: this code also runs on `snakemake -n`, and a dry run
 # must not pin a date. The marker is written in `onstart`, which Snakemake does
 # not fire on a dry run.
@@ -137,8 +139,14 @@ THERMO = str(config.get("thermo", False)).lower() in ("1", "true", "yes")
 
 # Only an assay with a verified DOI goes live. The validator enforces this in CI and
 # pre-commit; checking here as well means a hand-edited registry cannot be screened.
+#
+# A literature-mined entry is refused when the run is on the registry tier, and screened
+# when `tier=unreviewed` (the tier run over local/tier/).
+_TIER = config.get("tier", "registry")
 _not_live = [
-    f"{p.name}: {why}" for p in iter_files(Path(REGISTRY)) if (why := not_live_because(load_assay(p)))
+    f"{p.name}: {why}"
+    for p in iter_files(Path(REGISTRY))
+    if (why := not_live_because(load_assay(p)) or _mined_blocks(load_assay(p), _TIER))
 ]
 if _not_live:
     raise SystemExit("registry entries without a verified DOI:\n  " + "\n  ".join(_not_live))
@@ -279,7 +287,8 @@ _REPORT_PARAMS = {
     "code": _package_hash(*source_names("report")),
     # "lineage": the per-lineage check (min_records_per_lineage, sublineage chains)
     # can override a verdict, so the report depends on it too.
-    "inputs": _registry_and_config_hash("drift", "degeneracy", "scoring", "amplicon", "lineage"),
+    # "tier": the report prints the tier label, so a changed tier changes its bytes.
+    "inputs": _registry_and_config_hash("drift", "degeneracy", "scoring", "amplicon", "lineage", "tier"),
 }
 _DEGENERACY_PARAMS = {
     "code": _package_hash(*source_names("degeneracy")),
@@ -436,8 +445,10 @@ rule validate:
         registry=REGISTRY,
     output:
         touch(RESULTS / RUN_DATE / ".registry-valid"),
+    params:
+        tier=_TIER,
     shell:
-        "assaywatch validate {input.registry}"
+        "assaywatch validate {input.registry} --tier {params.tier}"
 
 
 checkpoint retrieve:

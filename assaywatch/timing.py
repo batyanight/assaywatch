@@ -153,6 +153,21 @@ def resolve_run_date(
     return run_date, "new"
 
 
+def _state_dir_for(base: Path | str, results_dir: Path | str) -> Path:
+    """Where the run-date marker for `results_dir` lives.
+
+    The default `results` keeps `base` itself, so an existing marker is still found. Any other
+    results directory (the unreviewed tier's `results-tier`) gets its own subdirectory, so two
+    passes of `scripts/weekly_run.sh --tier` never share a marker: a failed tier run leaves
+    its marker, and a registry run within the age cap would otherwise resume it as its own.
+    """
+    results = Path(results_dir)
+    if results == Path("results"):
+        return Path(base)
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "_", str(results).strip("/"))
+    return Path(base) / "run-state" / slug
+
+
 def write_run_marker(run_date: str, state_dir: Path | str, *, now: datetime | None = None) -> None:
     """Pin `run_date` by writing the marker, unless one already exists.
 

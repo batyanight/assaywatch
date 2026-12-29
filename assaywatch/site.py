@@ -20,7 +20,8 @@ disagree with the first. Everything here is read off the `AssayDrift` and
 
 WHAT IS DELIBERATELY WITHHELD. An assay whose registry entry carries a blocking
 `needs_review` flag (`report.held_out_reasons`: `not_screenable`, `do_not_use`
-and the rest of `review.OPEN`) gets no status here, exactly as it gets none in
+and the rest of `review.OPEN`; `literature_mined` never reaches the site, which
+shows the curated registry only) gets no status here, exactly as it gets none in
 the report. The reasons are shown instead. Printing a status with a caveat beside
 it would be the status wearing a disclaimer, and the report decided against that;
 a site that did otherwise would be the most-read surface in the project
