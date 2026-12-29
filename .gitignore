@@ -5,6 +5,9 @@ __pycache__/
 *.egg-info/
 data/retrieved/*
 !data/retrieved/.gitkeep
+# The taxid sidecar is tracked: it is the only file under data/retrieved/ that is
+# an input rather than run state. Rebuilt by scripts/backfill_taxids.py.
+!data/retrieved/.meta.taxid.backfill.tsv.gz
 results/*
 !results/.gitkeep
 # Copies of a run made on the Air, for the Mac half (docs/running-the-pipeline.md)
