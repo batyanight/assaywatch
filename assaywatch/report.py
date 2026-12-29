@@ -652,6 +652,15 @@ def map_is_withheld(assay: Assay | None) -> bool:
     return any(ReviewFlag(flag) in MAP_HIDDEN for flag, _ in held_out_reasons(assay))
 
 
+#: Open flags that keep an entry out of `registry/` but do not withhold its status.
+#: `literature_mined` is the unreviewed tier's own flag: a status for each mined set is the
+#: tier's purpose, and every row of that run carries the unreviewed label (`tier_label`)
+#: instead (Batya, 2026-12-28, #41; pilot #44 showed all 14 screened tier entries
+#: "not scoreable" without this). It cannot reach a curated run unlabelled:
+#: `validate --tier registry` refuses any entry that carries it.
+_SCORED_THOUGH_OPEN: frozenset[ReviewFlag] = frozenset({ReviewFlag.literature_mined})
+
+
 def held_out_reasons(assay: Assay | None) -> tuple[tuple[str, str], ...]:
     """The review items that mean this assay's status would not be a statement.
 
@@ -669,7 +678,9 @@ def held_out_reasons(assay: Assay | None) -> tuple[tuple[str, str], ...]:
       things a human still has to answer. `Mycoplasma_16S_unpublished`
       carries `do_not_use` and was reported **Low Coverage, 78.3%**, while
       docs/validation-cases.tsv records van Kuppeveld 1994 finding it working on
-      104 cell cultures with no false negatives.
+      104 cell cultures with no false negatives. The one exception is
+      `literature_mined` (`_SCORED_THOUGH_OPEN`): open, but scored, because its
+      run labels every row unreviewed and `build` refuses it in an unlabelled run.
 
     An assay here keeps its screen -- the calls table is unchanged, and the
     nested, degeneracy and per-lineage tables still use it -- but it gets no
@@ -689,7 +700,8 @@ def held_out_reasons(assay: Assay | None) -> tuple[tuple[str, str], ...]:
     out = [
         (i.flag.value, i.note or "")
         for i in (assay.needs_review or [])
-        if i.is_open or i.flag in (ReviewFlag.not_screenable, ReviewFlag.do_not_use)
+        if (i.is_open and i.flag not in _SCORED_THOUGH_OPEN)
+        or i.flag in (ReviewFlag.not_screenable, ReviewFlag.do_not_use)
     ]
     # One flag can be both open and unscoreable (`do_not_use` is), so de-duplicate
     # on the flag while keeping the first note given for it.
@@ -2899,6 +2911,21 @@ def build(
         # A deprecated assay is not screened, so it is not a coverage gap either.
         if a.status.value != "deprecated":
             taxa[a.id] = (a.target.taxid, a.target.taxon_name)
+
+    # A literature_mined entry is scored (`_SCORED_THOUGH_OPEN`) only because every row of
+    # its run carries the unreviewed label. A hand-run report skips the validate rule, so
+    # refuse here too rather than print a mined status unlabelled.
+    if not tier_label(cfg):
+        mined = sorted(
+            aid
+            for aid, a in assays.items()
+            if any(i.flag in _SCORED_THOUGH_OPEN for i in (a.needs_review or []))
+        )
+        if mined:
+            raise SystemExit(
+                f"report: {len(mined)} entries carry literature_mined (first: {mined[0]}); "
+                "run the report with tier: unreviewed, or curate them and remove the flag"
+            )
 
     calls = load_calls_as_reported(calls_path, assays, cfg)
     dates = read_dates(retrieved)
