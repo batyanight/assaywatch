@@ -181,9 +181,13 @@ class Flaky(Crossref):
         return super().__call__(url, headers)
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def slept(monkeypatch):
-    """No real waits: every pause is recorded instead."""
+    """No real waits: every pause is recorded instead.
+
+    Autouse, because a test that imports several rows pays the pacing sleep
+    between them whether or not it asks for this fixture.
+    """
     from assaywatch import papers
 
     pauses: list[float] = []
