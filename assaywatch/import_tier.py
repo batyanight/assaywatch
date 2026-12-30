@@ -10,9 +10,12 @@ A row is skipped, and counted, when it is not a complete set with a target taxid
 (`incomplete`), when its designer has no DOI (`no_doi`), or when Crossref does not
 resolve the DOI (`unconfirmed`: Crossref's 404, or a record that does not match). A
 lookup that still fails after `papers.crossref`'s retries with no answer about the DOI
-(no connection, 429, 5xx) is counted as `transient` instead: rerun the import for those
-rows. Requests are paced `_PACE_S` apart. An entry file already in `--out` is left alone
-(`existing`). The output is counts only: sequences never reach the terminal.
+(no connection, 429, 5xx) is counted as `transient` instead, and its row number and DOI
+go to stderr. Requests are paced `_PACE_S` apart. A set already in `--out` (the same DOI,
+taxid and oligos) is `existing` and is not looked up again, so rerunning the same command
+asks Crossref only about the rows that were not written. An entry file is never
+overwritten: a set that differs but gets an id already taken is counted `existing` too.
+Sequences never reach the terminal.
 
 In a tier entry `doi_verified: true` means only that Crossref resolves the DOI LitWatch
 gave, not that the citation was curated; `literature_mined` is what keeps the entry out of
@@ -31,6 +34,8 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+import yaml
 
 from assaywatch import papers, registry
 from assaywatch.review import ReviewFlag
@@ -121,6 +126,31 @@ def _entry(row: dict[str, str], cit: papers.Citation, doi: str) -> dict:
     return doc
 
 
+#: What makes two sets the same one: DOI, taxid, forward, reverse, probe. Not the DOI
+#: alone, because one paper can design sets for several targets.
+SetKey = tuple[str, int, str, str, str]
+
+
+def _set_key(doi: str, taxid: int, *seqs: str) -> SetKey:
+    forward, reverse, probe = (s.strip().upper() for s in seqs)
+    return doi.lower(), taxid, forward, reverse, probe
+
+
+def _already_written(out: Path) -> set[SetKey]:
+    """The sets in `out`. A file that does not load is left out, so its row is asked again."""
+    keys = set()
+    for path in sorted(Path(out).glob("*.yaml")):
+        try:
+            a = registry.load_one(path)
+        except (ValueError, yaml.YAMLError):
+            continue
+        o = a.oligos
+        if a.citation.doi and a.target.taxid and o.forward and o.reverse:
+            probe = o.probe.seq if o.probe else ""
+            keys.add(_set_key(a.citation.doi, a.target.taxid, o.forward.seq, o.reverse.seq, probe))
+    return keys
+
+
 def import_tier(
     src: Path, out: Path, *, email: str, get: papers.Get | None = None, dry_run: bool = False
 ) -> Counts:
@@ -133,6 +163,7 @@ def import_tier(
             raise SystemExit(f"import-tier: {src} lacks columns {', '.join(missing)}")
         rows = list(reader)
     counts = Counts()
+    written = _already_written(out)
     asked = False
     for row in rows:
         counts.read += 1
@@ -149,12 +180,16 @@ def import_tier(
         if not doi.startswith("10."):
             counts.no_doi += 1
             continue
+        if _set_key(doi, int(row["taxid"]), row["forward"], row["reverse"], row["probe"]) in written:
+            counts.existing += 1
+            continue
         if asked:
             papers._sleep(_PACE_S)
         asked = True
         cit, transient = papers._crossref_lookup(doi, get, email=email)
         if transient:
             counts.transient += 1
+            print(f"import-tier: row {counts.read}: no answer from Crossref about {doi}", file=sys.stderr)
             continue
         ok = False
         if cit is not None:
