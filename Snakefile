@@ -316,9 +316,12 @@ _COMPOSITION_PARAMS = {
 # figures.py runs both assessments itself rather than parsing the rendered
 # documents, so it depends on everything either of them depends on. source_names
 # follows the imports and picks that up without the list being kept by hand.
+# "tier": the titles carry the tier label.
 _FIGURES_PARAMS = {
     "code": _package_hash(*source_names("figures")),
-    "inputs": _registry_and_config_hash("drift", "sitedrift", "scoring", "amplicon", "lineage", "figures"),
+    "inputs": _registry_and_config_hash(
+        "drift", "sitedrift", "scoring", "amplicon", "lineage", "figures", "tier"
+    ),
 }
 
 

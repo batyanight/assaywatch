@@ -39,7 +39,7 @@ from matplotlib.patches import Patch
 
 from assaywatch import atomic
 from assaywatch.drift import newcombe_difference
-from assaywatch.report import DEFAULT_COLOUR, STATUS_COLOUR, STATUS_ORDER
+from assaywatch.report import DEFAULT_COLOUR, STATUS_COLOUR, STATUS_ORDER, tier_label
 
 if TYPE_CHECKING:
     from assaywatch.drift import AssayDrift
@@ -68,6 +68,11 @@ def _svg(fig: plt.Figure) -> str:
     # rasterisers, and these are pipeline outputs that get converted. Pages that
     # embed the figure constrain it with their own CSS instead.
     return out[start:] if start > 0 else out
+
+
+def _title(text: str, label: str) -> str:
+    """`text` with the tier label after it, when the run has one (`report.tier_label`)."""
+    return f"{text} ({label})" if label else text
 
 
 def _empty(message: str, width: float = 7.0) -> str:
@@ -106,7 +111,7 @@ def forest_rows(drifts: dict[str, AssayDrift], limit: int = 0) -> list[AssayDrif
     return rows[:limit] if limit else rows
 
 
-def forest(drifts: dict[str, AssayDrift], limit: int = 40) -> str:
+def forest(drifts: dict[str, AssayDrift], limit: int = 40, label: str = "") -> str:
     """Recent detected share and change from baseline, one row per assay.
 
     Two panels sharing the assay axis because the verdict rests on two
@@ -118,7 +123,7 @@ def forest(drifts: dict[str, AssayDrift], limit: int = 40) -> str:
     """
     rows = forest_rows(drifts, limit)
     if not rows:
-        return _empty("no assay has an evaluable recent window")
+        return _empty(_title("no assay has an evaluable recent window", label))
 
     # The footer is reserved in inches rather than as a figure fraction: the
     # figure grows with the number of rows, and a fraction that suits ten assays
@@ -232,7 +237,9 @@ def forest(drifts: dict[str, AssayDrift], limit: int = 40) -> str:
     )
     if notes:
         fig.text(0.5, 0.06 / height, "    ".join(notes), ha="center", va="bottom", fontsize=6.5, color="#444")
-    fig.suptitle(f"Detection against threshold, {len(rows)} assays", fontsize=9, y=1 - 0.1 / height)
+    fig.suptitle(
+        _title(f"Detection against threshold, {len(rows)} assays", label), fontsize=9, y=1 - 0.1 / height
+    )
     return _svg(fig)
 
 
@@ -243,7 +250,7 @@ def _degenerate_positions(seq: str) -> set[int]:
     return {i for i, b in enumerate(seq, start=1) if degeneracy(b) > 1}
 
 
-def site_positions(results: list[AssaySites], limit: int = 6) -> str:
+def site_positions(results: list[AssaySites], limit: int = 6, label: str = "") -> str:
     """Detection penalty per oligo position, 5' to 3', one panel row per assay.
 
     The bar is `PositionStat.gap`: detected share among records that match here
@@ -262,7 +269,7 @@ def site_positions(results: list[AssaySites], limit: int = 6) -> str:
     """
     shown = [r for r in results if r.positions][:limit]
     if not shown:
-        return _empty("no position met the minimum record count")
+        return _empty(_title("no position met the minimum record count", label))
 
     # One run has one `scoring.primer_3prime_window`, so every panel shares the zone.
     zone = shown[0].positions[0].three_prime_zone
@@ -274,7 +281,7 @@ def site_positions(results: list[AssaySites], limit: int = 6) -> str:
             if pos:
                 panels.append((r, oligo, pos))
     if not panels:
-        return _empty("no position met the minimum record count")
+        return _empty(_title("no position met the minimum record count", label))
 
     # Panel and gap sized in inches so a two-panel figure and a twelve-panel one
     # have the same spacing; the gap holds each panel's title and base letters.
@@ -328,7 +335,9 @@ def site_positions(results: list[AssaySites], limit: int = 6) -> str:
         )
 
     fig.suptitle(
-        "Detection penalty per position, 5' to 3' (Newcombe 95% CI)", fontsize=9, y=1 - 0.11 / height
+        _title("Detection penalty per position, 5' to 3' (Newcombe 95% CI)", label),
+        fontsize=9,
+        y=1 - 0.11 / height,
     )
     fig.text(
         0.5,
@@ -344,7 +353,7 @@ def site_positions(results: list[AssaySites], limit: int = 6) -> str:
 
 PAGE = """<!doctype html>
 <meta charset="utf-8">
-<title>AssayWatch figures {run_date}</title>
+<title>{title}</title>
 <style>
   body {{ font: 14px/1.5 -apple-system, system-ui, sans-serif; margin: 2rem auto; max-width: 1100px;
           padding: 0 1rem; color: #202124; }}
@@ -354,7 +363,7 @@ PAGE = """<!doctype html>
   figure {{ margin: 0.6rem 0 0; }}
   svg {{ max-width: 100%; height: auto; }}
 </style>
-<h1>AssayWatch figures</h1>
+<h1>{heading}</h1>
 <p class="note">Run {run_date}. Numbers come from the same assessment as
 <code>report.md</code> and <code>site-drift.md</code>.</p>
 <h2>Detection against threshold</h2>
@@ -394,12 +403,19 @@ def build(
     _, _, drifts, _ = report_mod.build(calls_path, registry, retrieved, cfg, run_date=run_date)
     _, _, sites = sitedrift_mod.build(calls_path, registry, retrieved, cfg, run_date=run_date)
 
-    forest_svg = forest(drifts, limit=max_rows)
-    sites_svg = site_positions(sites, limit=max_assays)
+    label = tier_label(cfg)
+    forest_svg = forest(drifts, limit=max_rows, label=label)
+    sites_svg = site_positions(sites, limit=max_assays, label=label)
     return {
         "forest.svg": forest_svg,
         "site-positions.svg": sites_svg,
-        "figures.html": PAGE.format(run_date=run_date, forest=forest_svg, sites=sites_svg),
+        "figures.html": PAGE.format(
+            title=_title(f"AssayWatch figures {run_date}", label),
+            heading=_title("AssayWatch figures", label),
+            run_date=run_date,
+            forest=forest_svg,
+            sites=sites_svg,
+        ),
     }
 
 

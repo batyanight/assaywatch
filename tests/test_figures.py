@@ -160,3 +160,10 @@ def test_the_page_inlines_the_figures_it_is_given_and_is_complete_without_them()
     with_figs = render_html(drifts, {}, [], "2026-10-20", figures={"forest.svg": "<svg id='forest'/>"})
     assert "<svg id='forest'/>" in with_figs
     assert "Detection against threshold" in with_figs
+
+
+@pytest.mark.parametrize("call, args", [(forest, {}), (site_positions, [])])
+def test_an_empty_figure_carries_the_tier_label_only_when_there_is_one(call, args):
+    """#59: a tier run with nothing to draw still writes the file."""
+    assert "Unreviewed: mined" in call(args, label="Unreviewed: mined")
+    assert "Unreviewed" not in call(args)
