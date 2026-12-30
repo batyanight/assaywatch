@@ -99,6 +99,9 @@ loader for any number.
 ## Scratch, not source of truth
 `data/retrieved/`, `results/`, `.snakemake/`, `snakemake*.txt`, `dryrun*.txt`,
 `fetch*.txt` are gitignored run state and logs, not inputs.
+One file there is tracked on purpose: `data/retrieved/.meta.taxid.backfill.tsv.gz`, the taxid sidecar.
+It is an input, not run state (`.gitignore` says why; `scripts/backfill_taxids.py` rebuilds it).
+The pre-commit guard refuses any file over 5 MB, so a file to be tracked must be smaller (the sidecar is gzipped for that). Anything larger belongs in `data/raw` or `~/data`.
 
 ## Cluster
 `profiles/slurm/` runs the same Snakemake rules on SLURM. When suggesting a
