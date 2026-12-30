@@ -337,7 +337,8 @@ Four documents, each serving a different audience question:
   drift verdicts with confidence intervals, pooled and lineage-conditional.
   The HTML version is self-contained with inline SVGs, no CDN dependencies.
 - **site_drift** (`site-drift.md` + `site-drift.tsv`): per-position mismatch
-  rates across primer/probe binding sites.
+  rates across primer/probe binding sites. In an unreviewed tier run every
+  status carries the tier label, and the `.tsv` has a last column, `tier_label`.
 - **lineage_analysis** (`lineage.md`): per-lineage statistics, coverage
   fractions, and individual verdicts with override flags.
 - **degeneracy_table** (`degeneracy.tsv`): pool dilution from degenerate IUPAC

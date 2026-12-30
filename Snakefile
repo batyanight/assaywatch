@@ -298,7 +298,8 @@ _SITEDRIFT_PARAMS = {
     "code": _package_hash(*source_names("sitedrift")),
     # The site report selects which assays to describe by drift status, so a
     # change to the drift settings changes its contents as well as the report's.
-    "inputs": _registry_and_config_hash("drift", "sitedrift", "scoring", "amplicon", "lineage"),
+    # "tier": it prints the tier label too.
+    "inputs": _registry_and_config_hash("drift", "sitedrift", "scoring", "amplicon", "lineage", "tier"),
 }
 _LINEAGE_PARAMS = {
     "code": _package_hash(*source_names("lineage_report")),

@@ -617,9 +617,13 @@ def _ci(ci: tuple[float, float]) -> str:
     return f"{100 * ci[0]:.0f}-{100 * ci[1]:.0f}%"
 
 
-def render_markdown(results: Sequence[AssaySites], run_date: str, min_records: int) -> str:
+def render_markdown(
+    results: Sequence[AssaySites], run_date: str, min_records: int, tier_label: str = ""
+) -> str:
+    """site-drift.md. `tier_label` (`report.tier_label`) goes in the title and beside every
+    status; it is empty for the curated registry, whose bytes do not move."""
     out = [
-        f"# AssayWatch site drift — {run_date}",
+        f"# AssayWatch site drift — {run_date}" + (f" ({tier_label})" if tier_label else ""),
         "",
         f"{len(results)} assays with a site breakdown. For each, the oligo positions where "
         f"records differ from the primer, and the groups of accessions that carry each pattern.",
@@ -659,16 +663,17 @@ def render_markdown(results: Sequence[AssaySites], run_date: str, min_records: i
         "",
     ]
     for r in results:
-        out += _render_assay(r)
+        out += _render_assay(r, tier_label)
     return "\n".join(out) + "\n"
 
 
-def _render_assay(r: AssaySites) -> list[str]:
+def _render_assay(r: AssaySites, tier_label: str = "") -> list[str]:
     taxid = f" (taxid {r.taxid})" if r.taxid else ""
+    tag = f" ({tier_label})" if tier_label else ""
     out = [
         f"## {r.assay_id}",
         "",
-        f"{r.taxon}{taxid} — status **{r.status}** — {r.n_evaluable:,} evaluable "
+        f"{r.taxon}{taxid} — status **{r.status}**{tag} — {r.n_evaluable:,} evaluable "
         f"of {r.n_rows:,} screened records",
         "",
     ]
@@ -804,7 +809,8 @@ def _subs_cell(p: PositionStat) -> str:
     return cell + (f", +{rest} more" if rest else "")
 
 
-def render_tsv(results: Sequence[AssaySites]) -> str:
+def render_tsv(results: Sequence[AssaySites], tier_label: str = "") -> str:
+    """site-drift.tsv. A labelled tier gets one more column, last, with the label on every row."""
     cols = [
         "assay_id",
         "status",
@@ -832,6 +838,8 @@ def render_tsv(results: Sequence[AssaySites]) -> str:
         "gap",
         "three_prime_zone",
     ]
+    if tier_label:
+        cols.append("tier_label")
     lines = ["\t".join(cols)]
     for r in results:
         for p in r.positions:
@@ -861,6 +869,7 @@ def render_tsv(results: Sequence[AssaySites]) -> str:
                         "" if p.share_without is None else f"{p.share_without:.6f}",
                         "" if p.gap is None else f"{p.gap:.6f}",
                         "yes" if p.three_prime else "no",
+                        *([tier_label] if tier_label else []),
                     ]
                 )
             )
@@ -915,7 +924,16 @@ def build(
     # filter, patent exclusion and all (see `report.assess_as_reported`). And the
     # same quarantine: an assay the report holds out as not scoreable gets no
     # status here either, so it cannot be listed as failing.
-    from assaywatch.report import assess_as_reported, held_out_reasons, map_is_withheld
+    from assaywatch.report import (
+        assess_as_reported,
+        held_out_reasons,
+        map_is_withheld,
+        refuse_unlabelled_mined,
+        tier_label,
+    )
+
+    refuse_unlabelled_mined(assays, cfg, "sitedrift")
+    label = tier_label(cfg)
 
     twins = beside(calls_path)
     calls = key_calls_by_accession(read_calls(calls_path), twins)
@@ -959,7 +977,7 @@ def build(
         for d in selected
         if d.assay_id in assays
     ]
-    return render_markdown(results, run_date, min_records), render_tsv(results), results
+    return render_markdown(results, run_date, min_records, label), render_tsv(results, label), results
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -1473,6 +1473,25 @@ def _duplication_cell(a: AssayDrift) -> str:
     return "fails: " + ",".join(a.cluster_failures)
 
 
+def refuse_unlabelled_mined(assays: dict[str, Assay], cfg: dict[str, Any] | None, stage: str) -> None:
+    """Stop `stage` when it would print a mined entry's status with no unreviewed label.
+
+    A literature_mined entry is scored (`_SCORED_THOUGH_OPEN`) only because its run labels
+    every status. A hand-run stage skips the validate rule, so each stage that prints
+    statuses checks here too.
+    """
+    if tier_label(cfg):
+        return
+    mined = sorted(
+        aid for aid, a in assays.items() if any(i.flag in _SCORED_THOUGH_OPEN for i in (a.needs_review or []))
+    )
+    if mined:
+        raise SystemExit(
+            f"{stage}: {len(mined)} entries carry literature_mined (first: {mined[0]}); "
+            f"run the {stage} with tier: unreviewed, or curate them and remove the flag"
+        )
+
+
 def _labelled(note: str, cfg: dict[str, Any] | None) -> str:
     """`note` with the tier label in front, when the tier has one."""
     label = tier_label(cfg)
@@ -2912,20 +2931,7 @@ def build(
         if a.status.value != "deprecated":
             taxa[a.id] = (a.target.taxid, a.target.taxon_name)
 
-    # A literature_mined entry is scored (`_SCORED_THOUGH_OPEN`) only because every row of
-    # its run carries the unreviewed label. A hand-run report skips the validate rule, so
-    # refuse here too rather than print a mined status unlabelled.
-    if not tier_label(cfg):
-        mined = sorted(
-            aid
-            for aid, a in assays.items()
-            if any(i.flag in _SCORED_THOUGH_OPEN for i in (a.needs_review or []))
-        )
-        if mined:
-            raise SystemExit(
-                f"report: {len(mined)} entries carry literature_mined (first: {mined[0]}); "
-                "run the report with tier: unreviewed, or curate them and remove the flag"
-            )
+    refuse_unlabelled_mined(assays, cfg, "report")
 
     calls = load_calls_as_reported(calls_path, assays, cfg)
     dates = read_dates(retrieved)
