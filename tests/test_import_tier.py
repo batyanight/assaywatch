@@ -222,3 +222,63 @@ def test_requests_are_paced(tmp_path, slept):
     get = Crossref()
     import_tier.import_tier(tsv(tmp_path, GOOD, PROBED), tmp_path / "tier", email="x@example.org", get=get)
     assert len(get.calls) == 2 and len(slept) >= 1 and all(p > 0 for p in slept)
+
+
+# --- a rerun asks only for what is missing (#53) ---
+
+
+def test_a_rerun_does_not_ask_crossref_about_a_row_already_written(tmp_path, slept):
+    src, out = tsv(tmp_path, GOOD, PROBED), tmp_path / "tier"
+    import_tier.import_tier(src, out, email="x@example.org", get=Crossref())
+    slept.clear()
+    get = Crossref()
+    again = import_tier.import_tier(src, out, email="x@example.org", get=get)
+    assert again.existing == 2 and again.written == 0
+    assert get.calls == [] and slept == []
+
+
+def test_a_rerun_after_a_transient_failure_asks_for_that_row_only(tmp_path, slept):
+    """GOOD is lost to a 503 that outlasts the retries; the rerun writes it and re-asks nothing else."""
+    src, out = tsv(tmp_path, GOOD, PROBED), tmp_path / "tier"
+    fails = len(import_tier.papers._RETRY_DELAYS) + 1
+    first = import_tier.import_tier(src, out, email="x@example.org", get=Flaky(503, fails=fails))
+    assert first.transient == 1 and first.written == 1
+    get = Crossref()
+    again = import_tier.import_tier(src, out, email="x@example.org", get=get)
+    assert again.written == 1 and again.existing == 1 and again.transient == 0
+    assert len(get.calls) == 1
+
+
+def test_a_second_set_from_the_same_paper_is_still_imported(tmp_path):
+    """The skip is by set, not by DOI: one paper can design sets for two targets."""
+    out = tmp_path / "tier"
+    import_tier.import_tier(tsv(tmp_path, GOOD), out, email="x@example.org", get=Crossref())
+    counts = import_tier.import_tier(tsv(tmp_path, GOOD, PROBED), out, email="x@example.org", get=Crossref())
+    assert counts.existing == 1 and counts.written == 1
+
+
+def test_a_changed_sequence_is_not_taken_for_the_entry_on_disk(tmp_path):
+    out = tmp_path / "tier"
+    import_tier.import_tier(tsv(tmp_path, GOOD), out, email="x@example.org", get=Crossref())
+    changed = [*GOOD]
+    changed[1] = "ACGTACGTACGTACGTAAAA"
+    get = Crossref()
+    counts = import_tier.import_tier(tsv(tmp_path, changed), out, email="x@example.org", get=get)
+    assert len(get.calls) == 1 and counts.existing == 1  # asked, then its id is taken: never overwritten
+
+
+def test_an_unreadable_entry_on_disk_does_not_stop_the_import(tmp_path):
+    out = tmp_path / "tier"
+    out.mkdir()
+    (out / "broken.yaml").write_text("id: [unclosed")
+    counts = import_tier.import_tier(tsv(tmp_path, GOOD), out, email="x@example.org", get=Crossref())
+    assert counts.written == 1
+
+
+def test_a_transient_failure_names_the_row_and_doi_on_stderr(tmp_path, capsys):
+    import_tier.import_tier(
+        tsv(tmp_path, GOOD), tmp_path / "tier", email="x@example.org", get=Flaky(503, fails=99)
+    )
+    seen = capsys.readouterr()
+    assert "row 1" in seen.err and "10.9999/good.1" in seen.err
+    assert "ACGT" not in seen.out + seen.err
