@@ -318,7 +318,9 @@ _COMPOSITION_PARAMS = {
 # follows the imports and picks that up without the list being kept by hand.
 _FIGURES_PARAMS = {
     "code": _package_hash(*source_names("figures")),
-    "inputs": _registry_and_config_hash("drift", "sitedrift", "scoring", "amplicon", "lineage", "figures"),
+    "inputs": _registry_and_config_hash(
+        "drift", "sitedrift", "scoring", "amplicon", "lineage", "figures", "tier"
+    ),
 }
 
 

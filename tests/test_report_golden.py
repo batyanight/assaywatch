@@ -227,6 +227,36 @@ def test_site_drift_refuses_mined_entries_in_a_run_with_no_tier_label(tmp_path):
         _site_drift(tmp_path, None, _mined_registry(tmp_path))
 
 
+def _figures(tmp_path: Path, tier: str | None, registry: Path) -> dict[str, str]:
+    from assaywatch import figures
+
+    calls_path, retrieved = _inputs(tmp_path, footprints=True)
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
+    cfg["lineage"]["taxid_backfill"] = None
+    cfg["sitedrift"]["min_records_for_position"] = 1  # the fixture has few records per position
+    if tier is not None:
+        cfg["tier"] = tier
+    return figures.build(calls_path, registry, retrieved, cfg, run_date="2026-11-01")
+
+
+def test_every_figure_output_of_the_unreviewed_tier_carries_the_label(tmp_path):
+    """#59: the plots colour and title by status, and said nothing about the tier."""
+    out = _figures(tmp_path, "unreviewed", _mined_registry(tmp_path))
+    page = out["figures.html"]
+    assert UNREVIEWED in page.split("<title>")[1].split("</title>")[0]
+    assert UNREVIEWED in page.split("<h1>")[1].split("</h1>")[0]
+    # matplotlib draws text as paths and leaves the string in a comment beside them.
+    assert "Detection against threshold" in out["forest.svg"] and UNREVIEWED in out["forest.svg"]
+    assert "Detection penalty" in out["site-positions.svg"] and UNREVIEWED in out["site-positions.svg"]
+
+
+def test_the_figures_of_the_registry_tier_carry_no_label(tmp_path):
+    plain = _figures(tmp_path / "none", None, FIXTURES / "registry")
+    named = _figures(tmp_path / "named", "registry", FIXTURES / "registry")
+    assert plain == named
+    assert not any("Unreviewed" in text for text in plain.values())
+
+
 def test_another_open_flag_still_withholds_a_tier_entrys_status(tmp_path):
     md, _page = _render(
         tmp_path, tier="unreviewed", footprints=True, registry=_mined_registry(tmp_path, "do_not_use")
