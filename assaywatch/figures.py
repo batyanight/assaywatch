@@ -123,7 +123,7 @@ def forest(drifts: dict[str, AssayDrift], limit: int = 40, label: str = "") -> s
     """
     rows = forest_rows(drifts, limit)
     if not rows:
-        return _empty("no assay has an evaluable recent window")
+        return _empty(_title("no assay has an evaluable recent window", label))
 
     # The footer is reserved in inches rather than as a figure fraction: the
     # figure grows with the number of rows, and a fraction that suits ten assays
@@ -269,7 +269,7 @@ def site_positions(results: list[AssaySites], limit: int = 6, label: str = "") -
     """
     shown = [r for r in results if r.positions][:limit]
     if not shown:
-        return _empty("no position met the minimum record count")
+        return _empty(_title("no position met the minimum record count", label))
 
     # One run has one `scoring.primer_3prime_window`, so every panel shares the zone.
     zone = shown[0].positions[0].three_prime_zone
@@ -281,7 +281,7 @@ def site_positions(results: list[AssaySites], limit: int = 6, label: str = "") -
             if pos:
                 panels.append((r, oligo, pos))
     if not panels:
-        return _empty("no position met the minimum record count")
+        return _empty(_title("no position met the minimum record count", label))
 
     # Panel and gap sized in inches so a two-panel figure and a twelve-panel one
     # have the same spacing; the gap holds each panel's title and base letters.
