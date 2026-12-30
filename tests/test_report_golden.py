@@ -190,6 +190,43 @@ def test_mined_entries_in_a_run_with_no_tier_label_are_refused(tmp_path):
         _render(tmp_path, tier=None, footprints=True, registry=_mined_registry(tmp_path))
 
 
+def _site_drift(tmp_path: Path, tier: str | None, registry: Path) -> tuple[str, str]:
+    from assaywatch import sitedrift
+
+    calls_path, retrieved = _inputs(tmp_path, footprints=True)
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
+    cfg["lineage"]["taxid_backfill"] = None
+    cfg["sitedrift"]["min_records_for_position"] = 1  # the fixture has few records per position
+    if tier is not None:
+        cfg["tier"] = tier
+    md, tsv, results = sitedrift.build(calls_path, registry, retrieved, cfg, run_date="2026-11-01")
+    assert any(r.positions for r in results), "the fixture should list a drifting assay"
+    return md, tsv
+
+
+def test_site_drift_labels_every_status_in_the_unreviewed_tier(tmp_path):
+    """#52: site-drift.md and .tsv printed mined assays' statuses with no label."""
+    md, tsv = _site_drift(tmp_path, "unreviewed", _mined_registry(tmp_path))
+    assert UNREVIEWED in md.splitlines()[0]
+    status_lines = [ln for ln in md.splitlines() if "status **" in ln]
+    assert status_lines and all(UNREVIEWED in ln for ln in status_lines)
+    header, *rows = [ln.split("\t") for ln in tsv.splitlines()]
+    assert header[-1] == "tier_label"
+    assert rows and all(len(r) == len(header) and r[-1] == UNREVIEWED for r in rows)
+
+
+def test_site_drift_of_the_registry_tier_carries_no_label(tmp_path):
+    for tier in (None, "registry"):
+        md, tsv = _site_drift(tmp_path / str(tier), tier, FIXTURES / "registry")
+        assert "Unreviewed" not in md and "Unreviewed" not in tsv
+        assert "tier_label" not in tsv
+
+
+def test_site_drift_refuses_mined_entries_in_a_run_with_no_tier_label(tmp_path):
+    with pytest.raises(SystemExit, match="literature_mined"):
+        _site_drift(tmp_path, None, _mined_registry(tmp_path))
+
+
 def test_another_open_flag_still_withholds_a_tier_entrys_status(tmp_path):
     md, _page = _render(
         tmp_path, tier="unreviewed", footprints=True, registry=_mined_registry(tmp_path, "do_not_use")
