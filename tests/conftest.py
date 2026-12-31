@@ -16,6 +16,7 @@ FAST_FILES = frozenset(
         "accession",
         "chance",
         "chance_pair",
+        "check_journal_numbers",
         "clustering",
         "composition",
         "degeneracy",
