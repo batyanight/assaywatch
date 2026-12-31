@@ -1053,9 +1053,10 @@ IMAGE_PDF = "10.1128_aem.02897-13.pdf"
 
 def _image_pdf_run(tmp_path, monkeypatch, pmc_text):
     """main() over one entry whose DOI-named local PDF has no text, with PMC stubbed."""
-    reg, d = _one_entry_registry(tmp_path)
+    reg, _ = _one_entry_registry(tmp_path)
     papers = tmp_path / "papers"
     papers.mkdir()
+    # A zero-byte file is unreadable, so file_text gives "", the same as an image-only PDF.
     (papers / IMAGE_PDF).write_bytes(b"")
     asked = []
     monkeypatch.setattr(vo, "ncbi_interval", lambda: 0)
@@ -1064,7 +1065,7 @@ def _image_pdf_run(tmp_path, monkeypatch, pmc_text):
     out = tmp_path / "v.tsv"
     rc = vo.main(["--registry", str(reg), "--pdf-dir", str(papers), "--tsv", str(out)])
     rows = list(csv.DictReader(out.open(), delimiter="\t"))
-    return rc, rows, asked, d
+    return rc, rows, asked
 
 
 def _stored_forward():
@@ -1073,7 +1074,7 @@ def _stored_forward():
 
 
 def test_an_image_only_local_pdf_asks_pmc_for_the_text(tmp_path, monkeypatch):
-    rc, rows, asked, _ = _image_pdf_run(
+    rc, rows, asked = _image_pdf_run(
         tmp_path, monkeypatch, f"Methods. Forward primer 5'-{_stored_forward()}-3'."
     )
     assert rc == 0
@@ -1084,17 +1085,15 @@ def test_an_image_only_local_pdf_asks_pmc_for_the_text(tmp_path, monkeypatch):
 
 
 def test_pmc_text_for_an_image_only_local_pdf_says_the_local_copy_has_no_text(tmp_path, monkeypatch):
-    _, rows, _, _ = _image_pdf_run(
-        tmp_path, monkeypatch, f"Methods. Forward primer 5'-{_stored_forward()}-3'."
-    )
+    _, rows, _ = _image_pdf_run(tmp_path, monkeypatch, f"Methods. Forward primer 5'-{_stored_forward()}-3'.")
     lead = f"local copy {IMAGE_PDF} has no text (an image); text from PMC. "
     assert rows and all(r["note"].startswith(lead.rstrip()) for r in rows), [r["note"] for r in rows]
-    # the verdict's own note follows the sentence
+    # where the verdict has a note of its own, it follows the sentence after one space
     assert any(r["note"].startswith(lead) and len(r["note"]) > len(lead) for r in rows)
 
 
 def test_when_pmc_has_nothing_an_image_only_local_pdf_reads_as_it_did(tmp_path, monkeypatch):
-    _, rows, asked, _ = _image_pdf_run(tmp_path, monkeypatch, None)
+    _, rows, asked = _image_pdf_run(tmp_path, monkeypatch, None)
     assert asked == ["10.1128/aem.02897-13"]
     assert {r["verdict"] for r in rows} == {"no-oligos"}
     assert {r["checked_against"] for r in rows} == {f"pdf:{IMAGE_PDF}"}
