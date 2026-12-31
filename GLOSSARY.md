@@ -128,6 +128,8 @@ word for a concept.
 
 **drift** — a fall over time in the share of GenBank records for a taxon in which an assay's oligos still match; not the same as loss of infections detected (`config.yaml` "WHAT DRIFT IS AND IS NOT").
 
+**base rate** — the share of a validation set's documented cases (`fails` plus `works`; `partial` cases are neither) that were real failures, counting `fails` cases the tool declined to judge. A `declining` flag carries information only if its precision interval's lower bound exceeds it (`scripts/retrospective.py`, `ROADMAP.md` decision 1).
+
 **baseline** — the pooled earlier records an assay's recent window is contrasted with (`drift.py`).
 
 **deposit date** — the day a record first appeared in GenBank (`created` in the metadata; esummary `CreateDate`, or an assembly's `release_date`); the clock every verdict, window and trend runs on (`calls.read_dates`).
