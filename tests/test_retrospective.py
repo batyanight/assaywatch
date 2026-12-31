@@ -256,6 +256,97 @@ def test_a_case_for_a_removed_assay_is_reported_as_removed_not_undecided(tmp_pat
     assert "removed" in out and "undecided" not in out
 
 
+class TestACaseWhoseAssayIsPending:
+    """An assay moved to `pending/` is not screened, so a calls table made after the move has
+    no rows for it. That is not the bookkeeping fault the refusal exists for: the case is
+    printed `pending`, listed in the summary line and left out of the precision figures, the
+    way a removed case is. `pending/` is
+    the folder beside the `--registry` folder. All ids here are invented."""
+
+    def _setup(self, tmp_path: Path, pending_ids: list[str] | None, renames: str = ""):
+        calls, retrieved = build_dataset(tmp_path)
+        cfg_path = tmp_path / "config.yaml"
+        cfg_path.write_text(yaml.safe_dump(CFG))
+        (tmp_path / "registry").mkdir()
+        if pending_ids is not None:
+            (tmp_path / "pending").mkdir()
+            for aid in pending_ids:
+                (tmp_path / "pending" / f"{aid}.yaml").write_text(yaml.safe_dump({"id": aid}))
+        renames_path = tmp_path / "renames.tsv"
+        renames_path.write_text("old_id\taction\tnew_id\treason\n" + renames)
+        return calls, retrieved, cfg_path, renames_path
+
+    def _run(self, tmp_path, calls, retrieved, cfg_path, renames, rows: str, name: str = "cases.tsv"):
+        cases = tmp_path / name
+        cases.write_text("assay_id\tas_of\texpect\tsource\tmechanism\n" + rows)
+        argv = _cases_argv(calls, retrieved, cfg_path, cases, renames) + [
+            "--registry",
+            str(tmp_path / "registry"),
+        ]
+        return retro.main(argv)
+
+    @staticmethod
+    def _refusal(calls: Path, aid: str) -> str:
+        """The refusal as it read before pending cases were handled, word for word."""
+        return (
+            f"1 validation case(s) name an assay with no rows in {calls} and no "
+            "rename that reaches one:\n  "
+            + aid
+            + "\nFix the id in the cases file, add it to local/rename-mapping.tsv, or screen "
+            "the assay. Scoring these as `no data` would hide them inside the undecided count."
+        )
+
+    def test_a_pending_assay_with_no_rows_prints_pending_and_changes_no_count(self, tmp_path, capsys):
+        calls, retrieved, cfg_path, renames = self._setup(tmp_path, ["P_PENDING"])
+        scored_rows = "A\t2023-01-01\tfails\tdoi:y\tdrift\nB\t2023-01-01\tworks\tdoi:w\t\n"
+        assert self._run(tmp_path, calls, retrieved, cfg_path, renames, scored_rows, "without.tsv") == 0
+        without = capsys.readouterr().out
+        # A `fails` case, so counting it anywhere would move the base rate and failures caught.
+        pending_row = "P_PENDING\t2023-01-01\tfails\tdoi:p\tdrift\n"
+        assert self._run(tmp_path, calls, retrieved, cfg_path, renames, scored_rows + pending_row) == 0
+        out = capsys.readouterr().out
+        line = next(ln for ln in out.splitlines() if ln.startswith("P_PENDING"))
+        assert line.split()[-1] == "pending"
+        assert "fails/pending: 1" in out  # tallied apart, in the summary line
+        assert out.split("precision", 1)[1] == without.split("precision", 1)[1]
+
+    def test_a_pending_assay_with_rows_under_a_renamed_id_is_scored(self, tmp_path, capsys):
+        """Rows under `A`, renamed to the pending id: the rename is followed and the case is
+        scored. A second pending case with no rows sits beside it, so the run gets that far."""
+        calls, retrieved, cfg_path, renames = self._setup(
+            tmp_path, ["P_NEW", "P_EMPTY"], "A\tRENAME\tP_NEW\tinvented\n"
+        )
+        rows = "P_NEW\t2023-01-01\tfails\tdoi:x\tdrift\nP_EMPTY\t2023-01-01\tworks\tdoi:z\t\n"
+        assert self._run(tmp_path, calls, retrieved, cfg_path, renames, rows) == 0
+        cap = capsys.readouterr()
+        line = next(ln for ln in cap.out.splitlines() if ln.startswith("P_NEW"))
+        assert line.split()[-1] == "agrees"  # assay A declines by 2023, as the dataset is built
+        assert "P_NEW -> A" in cap.err
+        assert "  P_NEW\n" not in cap.err and "  P_EMPTY\n" in cap.err  # rows win over pending
+        assert "documented failures caught: 1/1" in cap.out
+
+    def test_a_pending_file_that_does_not_parse_is_known_by_its_file_name(self, tmp_path):
+        (tmp_path / "registry").mkdir()
+        (tmp_path / "pending").mkdir()
+        (tmp_path / "pending" / "P_BAD.yaml").write_text("id: [unclosed\n")
+        (tmp_path / "pending" / "P_OK.yaml").write_text("id: P_OK_ID\n")
+        assert retro._pending_ids(tmp_path / "registry") == {"P_BAD", "P_OK_ID"}
+
+    def test_an_absent_assay_not_in_pending_still_refuses_with_the_same_message(self, tmp_path):
+        calls, retrieved, cfg_path, renames = self._setup(tmp_path, ["P_PENDING"])
+        with pytest.raises(SystemExit) as e:
+            self._run(tmp_path, calls, retrieved, cfg_path, renames, "GHOST\t2020-01-01\tworks\tdoi:x\t\n")
+        assert str(e.value) == self._refusal(calls, "GHOST")
+
+    def test_with_no_pending_folder_the_refusal_is_as_before(self, tmp_path):
+        calls, retrieved, cfg_path, renames = self._setup(tmp_path, None)
+        with pytest.raises(SystemExit) as e:
+            self._run(
+                tmp_path, calls, retrieved, cfg_path, renames, "P_PENDING\t2020-01-01\tworks\tdoi:x\t\n"
+            )
+        assert str(e.value) == self._refusal(calls, "P_PENDING")
+
+
 def test_resolve_assay_id_prefers_an_exact_hit_over_an_alias():
     """Both ids in the table: the case's own id wins, so a rename that has already
     been applied to the archive does not silently redirect to the stale rows."""
