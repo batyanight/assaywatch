@@ -188,6 +188,7 @@ Read these before trusting a status.
 | [`journal/2026-12-15-fda-mismatch-calibration-comparison.md`](journal/2026-12-15-fda-mismatch-calibration-comparison.md) | the scoring model set beside Knight 2025 and Otwell 2025, the FDA-led measured mismatch work (#32) |
 | [`journal/2026-12-28-knight-2025-supplement.md`](journal/2026-12-28-knight-2025-supplement.md) | **Knight 2025's supplement holds 228 templates with marked binding sites and measured Ct at four copy numbers, CC BY** (#35) |
 | [`journal/2026-12-30-knight-2025-confusion-table.md`](journal/2026-12-30-knight-2025-confusion-table.md) | AssayWatch's call against Knight 2025's Ct change over 3: on 175 substitution-only templates, sensitivity 52/56 and specificity 85/119 with `reduced` as not detected; total penalty against Ct change, Spearman 0.61 (#36) |
+| [`journal/2026-12-31-otwell-2025-templates.md`](journal/2026-12-31-otwell-2025-templates.md) | AssayWatch's call against Otwell 2025's per-template Ct: the comparison can be made but is mostly Knight's data again (131 of 161 templates match a Knight template); on 108 substitution-only templates sensitivity 32/38 and specificity 29/70, but China_N drives both: outside it 7/13 and 29/42; File 1 settles #36's Japan_N reading (#38) |
 
 ## Bench panels: the only truth below the assay level
 

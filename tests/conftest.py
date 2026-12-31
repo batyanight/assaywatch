@@ -29,6 +29,7 @@ FAST_FILES = frozenset(
         "loci",
         "metadata",
         "nested",
+        "otwell_confusion",
         "profile_slurm_air",
         "refseq_twins",
         "registry",
