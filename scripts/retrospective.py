@@ -646,6 +646,31 @@ def _bridge_renamed(
     return out
 
 
+def _pending_ids(registry: Path) -> set[str]:
+    """The ids of the pending entries, in the `pending/` folder beside `registry`; empty if none.
+
+    Each entry's own `id` is read with a plain YAML load, falling back to the file name
+    when the file has no `id` or does not parse. It is not read through `registry.load_one`,
+    because an entry in `pending/` is not yet fit to be live and a schema fault in one
+    must not stop a retrospective run.
+    """
+    import yaml
+
+    from assaywatch import registry as registry_mod
+
+    folder = registry.parent / "pending"
+    if not folder.is_dir():
+        return set()
+    ids = set()
+    for path in registry_mod.files(folder):
+        try:
+            entry = yaml.safe_load(path.read_text()) or {}
+        except yaml.YAMLError:
+            entry = {}
+        ids.add(str(entry.get("id") or path.stem) if isinstance(entry, dict) else path.stem)
+    return ids
+
+
 def resolve_assay_id(
     assay_id: str, present: set[str], aliases: dict[str, set[str]], removed: set[str]
 ) -> tuple[str | None, str | None]:
@@ -739,13 +764,21 @@ def main(argv: list[str] | None = None) -> int:
     # Resolve every case id BEFORE scoring any of them, and refuse to report a
     # confusion matrix that silently omits cases. An id matching nothing is a
     # bookkeeping fault, not evidence about an assay, so it must not reach the
-    # tally as `undecided`.
+    # tally as `undecided`. The one exception is a pending entry: it is never
+    # screened, so a table made after it moved to `pending/` has no rows for it, and that
+    # is expected rather than a fault. Like a removed case it is printed, listed in the
+    # summary line, and left out of the precision figures.
     present = set(evidence.by_assay)
     aliases = id_aliases(renamed)
     resolved: dict[int, tuple[str | None, str | None]] = {}
     absent: list[str] = []
+    pending: set[str] | None = None  # read only when some case is absent
     for i, c in enumerate(cases):
         rid, why = resolve_assay_id(c["assay_id"], present, aliases, removed)
+        if rid is None and why == "absent from the calls table" and pending is None:
+            pending = _pending_ids(args.registry)
+        if rid is None and why == "absent from the calls table" and c["assay_id"] in (pending or set()):
+            why = "pending"
         resolved[i] = (rid, why)
         if rid is None and why == "absent from the calls table":
             absent.append(c["assay_id"])
@@ -767,6 +800,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         for aid, rid in sorted(bridged.items()):
             print(f"  {aid} -> {rid}", file=sys.stderr)
+    held = sorted({c["assay_id"] for i, c in enumerate(cases) if resolved[i][1] == "pending"})
+    if held:
+        print(
+            f"{len(held)} case(s) name a pending entry with no rows in {calls}, left out of the precision figures:",
+            file=sys.stderr,
+        )
+        for aid in held:
+            print(f"  {aid}", file=sys.stderr)
 
     tally: Counter = Counter()
     scored: list[tuple[str, str, str, str]] = []
@@ -780,9 +821,10 @@ def main(argv: list[str] | None = None) -> int:
     for i, c in enumerate(cases):
         as_of = date.fromisoformat(c["as_of"])
         rid, why = resolved[i]
-        if rid is None:  # removed from the registry: not judgeable, and not `undecided`
-            tally[(c["expect"], "removed")] += 1
-            print(f"{c['assay_id'][:52]:<52} {c['as_of']:<11} {c['expect']:<7} {'-':<18} removed")
+        if rid is None:  # removed, or pending with no rows: not judgeable, and not `undecided`
+            outcome = "pending" if why == "pending" else "removed"
+            tally[(c["expect"], outcome)] += 1
+            print(f"{c['assay_id'][:52]:<52} {c['as_of']:<11} {c['expect']:<7} {'-':<18} {outcome}")
             continue
         drifts, _ = status_from_evidence(
             evidence, cfg, as_of, {rid}, scope_map=scope_map, exclude_map=exclude_map
