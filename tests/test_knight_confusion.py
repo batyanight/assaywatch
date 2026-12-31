@@ -9,7 +9,9 @@ none is from the paper.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import sys
 from pathlib import Path
 
@@ -302,3 +304,138 @@ def test_shared_mismatches_are_the_positions_every_row_carries():
     rows = [{"fwd_mm_from_3prime": "22,21,20"}, {"fwd_mm_from_3prime": "22,21,20,9"}]
     assert kc._shared_mismatches(rows, "fwd_mm_from_3prime") == (22, 21, 20)
     assert kc._shared_mismatches([{"fwd_mm_from_3prime": ""}], "fwd_mm_from_3prime") == ()
+
+
+# --- the real entry against the script's own output (#62) ----------------------------
+
+ENTRY = ROOT / "docs" / "journal" / "2026-12-30-knight-2025-confusion-table.md"
+SUPPLEMENT = ROOT / "local" / "knight2025-supplement"
+
+
+@pytest.fixture(scope="module")
+def knight_outputs(tmp_path_factory):
+    """Run the script on the paper's two files (kept out of git); return its stdout and summary."""
+    if not (SUPPLEMENT.is_dir() and any(SUPPLEMENT.glob("*.xlsx"))):
+        pytest.skip("Knight 2025 supplementary files are not in local/knight2025-supplement")
+    out = tmp_path_factory.mktemp("knight-out")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+        assert kc.main([str(SUPPLEMENT), "--out", str(out)]) in (0, None)
+    stdout = out / "stdout.txt"
+    stdout.write_text(buf.getvalue())
+    return [stdout, out / "summary.md"]
+
+
+def _check(entry: Path, outputs: list[Path]) -> list[str]:
+    """What scripts/check_journal_numbers.py prints for this entry and these outputs."""
+    spec = importlib.util.spec_from_file_location(
+        "check_journal_numbers", ROOT / "scripts" / "check_journal_numbers.py"
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        mod.main([str(entry), *map(str, outputs)])
+    return [ln for ln in buf.getvalue().splitlines() if ln]
+
+
+def test_the_real_entry_has_no_number_its_script_does_not_print(knight_outputs):
+    assert _check(ENTRY, knight_outputs) == []
+
+
+@pytest.mark.parametrize(
+    ("stated", "changed", "reported"),
+    [
+        ("(17 of 18)", "(16 of 18)", "16 of 18"),
+        ("(15 of 18)", "(14 of 18)", "14 of 18"),
+        ("(15 of 23)", "(14 of 23)", "14 of 23"),
+        ("(8 of 23)", "(7 of 23)", "7 of 23"),
+        ("50 to 3,000 bp", "50 to 3,001 bp", "3,001"),
+        ("below 1e-8", "below 1e-7", "1e-7"),
+    ],
+)
+def test_each_figure_changed_in_a_copy_of_the_real_entry_is_reported(
+    knight_outputs, tmp_path, stated, changed, reported
+):
+    text = ENTRY.read_text()
+    assert text.count(stated) == 1
+    copy = tmp_path / "entry.md"
+    copy.write_text(text.replace(stated, changed, 1))
+    printed = _check(copy, knight_outputs)
+    assert [ln.split("\t")[1] for ln in printed] == [reported]
+
+
+# --- the section of figures the entry quotes (runs without the paper's files) --------
+
+
+def _figure_row(dels="0,0,0", call="detect", reason="", penalty=0.0, changed=False):
+    return {
+        "has_deletion": dels != "0,0,0",
+        "dels_fwd_probe_rev": dels,
+        "call": call,
+        "reason": reason,
+        "penalty": penalty,
+        "changed": changed,
+    }
+
+
+def _figure_rows():
+    main = [_figure_row(call="fail", changed=True)] * 3 + [_figure_row(call="fail")] + [_figure_row()] * 5
+    probe_lost = [_figure_row("0,3,0", "fail", "no probe site", 0.0)] * 2
+    probe_found = [_figure_row("0,2,0", "reduced", "", 2.0)]
+    primer_shifted = [_figure_row("1,0,0", "reduced", "", 3.0)] * 4
+    primer_lost = [_figure_row("2,0,0", "no_amplicon", "no forward site", None)] * 3
+    return main, probe_lost + probe_found + primer_shifted + primer_lost
+
+
+def test_quoted_figures_count_each_figure_from_the_rows():
+    main, dels = _figure_rows()
+    cfg = {"amplicon": {"min_bp": 50, "max_bp": 3000}}
+    lines = kc._quoted_figures(main, dels, cfg, [1.3e-09, 3e-19])
+    assert lines == [
+        "- Substitution-only templates called fail that are changed: 3 of 4",
+        "- Probe-site deletions called fail at penalty 0.0 (no probe site): 2 of 3",
+        "- Primer-site deletions found shifted and scored as mismatches: 4 of 7",
+        "- Primer-site deletions called no_amplicon: 3 of 7",
+        "- Product-size window applied (config.yaml amplicon): 50 to 3,000 bp",
+        "- Spearman p-values above (2 in all): all below 1e-8",
+    ]
+
+
+def test_quoted_figures_read_the_window_from_the_repos_config():
+    from assaywatch.score import load_config
+
+    cfg = load_config(None)
+    amp = cfg["amplicon"]
+    lines = kc._quoted_figures([], [], cfg, [])
+    assert f"{int(amp['min_bp']):,} to {int(amp['max_bp']):,} bp" in lines[-1]
+
+
+def test_probe_fails_at_zero_leaves_out_a_found_probe_a_non_fail_and_a_penalty():
+    rows = [
+        _figure_row("0,3,0", "fail", "no probe site", 0.0),
+        _figure_row("0,3,0", "reduced", "no probe site", 0.0),
+        _figure_row("0,3,0", "fail", "no probe site", 1.0),
+        _figure_row("0,3,0", "fail", "", 0.0),
+        _figure_row(call="fail", penalty=0.0),
+    ]
+    assert kc._probe_fails_at_zero(rows) == rows[:1]
+
+
+@pytest.mark.parametrize(
+    ("pvalues", "expected"),
+    [
+        ([1.3e-09, 3e-19], "- Spearman p-values above (2 in all): all below 1e-8"),
+        ([3e-06, 1e-12], "- Spearman p-values above (2 in all): all below 1e-5"),
+        ([0.0, 0.0], "- Spearman p-values above (2 in all): largest 0"),
+        ([float("nan"), 1e-9], "- Spearman p-values above (2 in all): largest nan"),
+        ([1.0, 1e-9], "- Spearman p-values above (2 in all): largest 1"),
+    ],
+)
+def test_pvalue_line_gives_a_bound_only_when_the_largest_is_finite_and_between_0_and_1(pvalues, expected):
+    assert kc._pvalue_line(pvalues) == expected
+
+
+def test_pvalue_line_is_absent_without_p_values():
+    assert kc._pvalue_line([]) is None
