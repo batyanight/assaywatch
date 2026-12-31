@@ -24,6 +24,8 @@ retro = importlib.util.module_from_spec(_spec)
 sys.modules["retro"] = retro
 _spec.loader.exec_module(retro)
 
+from assaywatch.lineage import resolve_sublineage  # noqa: E402
+
 CFG = {
     "drift": {
         "detect_fraction_threshold": 0.90,
@@ -366,10 +368,19 @@ class TestRegistryMapsReachRowsUnderAPreRenameId:
     OLD, NEW = "Oldname_probe_assay", "Newname_probe_assay"
     AS_OF = "2023-01-01"
 
-    def _dataset(self, tmp_path: Path, recent_call: str, recent_taxid: int, rows_under: str | None = None):
+    def _dataset(
+        self,
+        tmp_path: Path,
+        recent_call: str,
+        recent_taxid: int,
+        rows_under: str | None = None,
+        sublineage: dict | None = None,
+    ):
         """Rows under `rows_under` (the old id by default): 15 records in each of 2012, 2014,
         2016 and 2018, all detected on taxid 100, then 15 in each of 2021 and 2022, of which
-        10 a year carry `recent_call` on taxid `recent_taxid` and 5 are detected on taxid 100."""
+        10 a year carry `recent_call` on taxid `recent_taxid` and 5 are detected on taxid 100.
+        Every record's title names sublineage `(SUBA)`; `sublineage` is the config's
+        `lineage.sublineage` block, absent when None."""
         aid = rows_under or self.OLD
         retrieved = tmp_path / "retrieved"
         (retrieved / "100" / "all").mkdir(parents=True)
@@ -386,12 +397,13 @@ class TestRegistryMapsReachRowsUnderAPreRenameId:
                         "created": f"{year}-03-01",
                         "updated": f"{year}-03-01",
                         "taxid": tx,
+                        "title": "Invented virus isolate (SUBA) segment 1",
                     }
                 )
                 call = recent_call if odd else "detect"
                 calls_rows.append({"assay_id": aid, "record_id": f"{acc}.1", "call": call, "exclusion": ""})
         with gzip.open(retrieved / "100" / "all" / "2026-10-04.meta.tsv.gz", "wt", newline="") as fh:
-            w = csv.DictWriter(fh, ["accession", "created", "updated", "taxid"], delimiter="\t")
+            w = csv.DictWriter(fh, ["accession", "created", "updated", "taxid", "title"], delimiter="\t")
             w.writeheader()
             w.writerows(meta)
         calls = tmp_path / "calls.tsv.gz"
@@ -405,6 +417,8 @@ class TestRegistryMapsReachRowsUnderAPreRenameId:
             "drift": dict(CFG["drift"], reduced_not_detected_for=["hydrolysis_probe"]),
             "lineage": {"taxa_cache": str(taxa), "group_at_rank": None, "unclassified_is_bucket": False},
         }
+        if sublineage is not None:
+            cfg["lineage"]["sublineage"] = sublineage
         cfg_path = tmp_path / "config.yaml"
         cfg_path.write_text(yaml.safe_dump(cfg))
         (tmp_path / "registry").mkdir()
@@ -559,6 +573,118 @@ class TestRegistryMapsReachRowsUnderAPreRenameId:
         assert retro._bridge_renamed({"C": "probe"}, renamed, {"B", "C"}) == {"C": "probe", "D": "probe"}
         assert retro._bridge_renamed(None, renamed, {"C"}) is None
         assert retro._bridge_renamed({"C": "probe"}, {}, {"C"}) == {"C": "probe"}
+
+    #: A title chain entry, put under the new id as a current config.yaml has it.
+    TITLE_CHAIN = {"chain": ["title"], "title": {"pattern": r"\((SUB[A-Z])\)"}}
+
+    def _evidence(self, monkeypatch, capsys, calls, retrieved, cfg_path, registry, renames, assay):
+        """The Evidence `main` scores with, and its first row under `assay` with the title
+        drift threads into each call, so a title resolver can be run on it."""
+        seen = {}
+        real = retro.load_evidence
+
+        def spy(*args, **kwargs):
+            seen["evidence"] = real(*args, **kwargs)
+            return seen["evidence"]
+
+        monkeypatch.setattr(retro, "load_evidence", spy)
+        self._as_of_status(capsys, calls, retrieved, cfg_path, registry, renames, assay)
+        ev = seen["evidence"]
+        row = ev.by_assay[assay][0]
+        return ev, {**row, "title": (ev.titles or {}).get(row["record_id"].split(".")[0])}
+
+    def test_a_sublineage_entry_under_the_new_id_reaches_rows_under_the_old_id(
+        self, tmp_path, capsys, monkeypatch
+    ):
+        """Unbridged, the old-id rows had no resolver chain and no titles read, so they were
+        grouped by taxid with no message."""
+        calls, retrieved, cfg_path = self._dataset(
+            tmp_path, "detect", 100, sublineage={self.NEW: self.TITLE_CHAIN}
+        )
+        self._entry(tmp_path, self.NEW)
+        renames = self._renames(tmp_path, f"{self.OLD}\tRENAME\t{self.NEW}\tinvented")
+        ev, row = self._evidence(
+            monkeypatch, capsys, calls, retrieved, cfg_path, tmp_path / "registry", renames, self.OLD
+        )
+        assert self.OLD in (ev.resolvers or {})
+        label = resolve_sublineage(row, 100, ev.taxa_cache, ev.resolvers[self.OLD])
+        assert label == "SUBA"
+
+    @pytest.mark.parametrize("rows_under", ["old", "new"])
+    @pytest.mark.parametrize("renames_file", ["missing", "header only"])
+    def test_with_no_rename_rows_the_sublineage_entries_are_what_they_were(
+        self, tmp_path, capsys, monkeypatch, rows_under, renames_file
+    ):
+        aid = self.OLD if rows_under == "old" else self.NEW
+        calls, retrieved, cfg_path = self._dataset(
+            tmp_path, "detect", 100, rows_under=aid, sublineage={self.NEW: self.TITLE_CHAIN}
+        )
+        self._entry(tmp_path, self.NEW)
+        ev, _ = self._evidence(
+            monkeypatch,
+            capsys,
+            calls,
+            retrieved,
+            cfg_path,
+            tmp_path / "registry",
+            tmp_path / "renames.tsv" if renames_file == "missing" else self._renames(tmp_path),
+            aid,
+        )
+        assert set(ev.resolvers) == {self.NEW}
+        # Titles are read for the rows under the entry's own id and for no others.
+        assert bool(ev.titles) == (rows_under == "new")
+
+    def test_an_old_id_that_is_also_a_current_id_keeps_its_own_sublineage_entry(
+        self, tmp_path, capsys, monkeypatch
+    ):
+        """Reused id: the current assay of that name has no sublineage entry, and that
+        absence is its own, so it does not borrow the renamed assay's chain."""
+        calls, retrieved, cfg_path = self._dataset(
+            tmp_path, "detect", 100, sublineage={self.NEW: self.TITLE_CHAIN}
+        )
+        self._entry(tmp_path, self.NEW)
+        self._entry(tmp_path, self.OLD)
+        renames = self._renames(tmp_path, f"{self.OLD}\tRENAME\t{self.NEW}\tinvented")
+        ev, _ = self._evidence(
+            monkeypatch, capsys, calls, retrieved, cfg_path, tmp_path / "registry", renames, self.OLD
+        )
+        assert set(ev.resolvers) == {self.NEW}
+        assert not ev.titles
+
+    def test_a_sublineage_entry_the_config_holds_under_the_old_id_is_kept(
+        self, tmp_path, capsys, monkeypatch
+    ):
+        """The 2026-10-31 run's own effective config keys its entry by the id that run used.
+        Its entry stands, even when the config also has one under the new id."""
+        own = {"chain": ["title"], "title": {"pattern": r"isolate \((S)UB"}}
+        calls, retrieved, cfg_path = self._dataset(
+            tmp_path, "detect", 100, sublineage={self.OLD: own, self.NEW: self.TITLE_CHAIN}
+        )
+        self._entry(tmp_path, self.NEW)
+        renames = self._renames(tmp_path, f"{self.OLD}\tRENAME\t{self.NEW}\tinvented")
+        ev, row = self._evidence(
+            monkeypatch, capsys, calls, retrieved, cfg_path, tmp_path / "registry", renames, self.OLD
+        )
+        assert resolve_sublineage(row, 100, ev.taxa_cache, ev.resolvers[self.OLD]) == "S"
+
+    def test_the_sublineage_bridge_leaves_cluster_out_of_the_copy(self):
+        title = {"chain": ["title"], "title": {"pattern": "x"}}
+        mixed = {"chain": ["title", "cluster"], "title": {"pattern": "y"}, "cluster": {"k": 1}}
+        only = {"chain": ["cluster"], "cluster": {"k": 2}}
+        cfg = {"drift": {}, "lineage": {"sublineage": {"T": title, "M": mixed, "C": only}}}
+        renamed = {"t": "T", "m": "M", "c": "C"}
+        entries = retro._bridge_sublineage(cfg, renamed, {"T", "M", "C"})["lineage"]["sublineage"]
+        # A cluster map for the old id would be empty, so its resolver could only defer.
+        assert entries["t"] == title
+        assert entries["m"] == {"chain": ["title"], "title": {"pattern": "y"}}
+        assert "c" not in entries
+        # The entries under their own ids, and the config passed in, are unchanged.
+        assert {k: entries[k] for k in ("T", "M", "C")} == {"T": title, "M": mixed, "C": only}
+        assert set(cfg["lineage"]["sublineage"]) == {"T", "M", "C"}
+        # Nothing to add: the same object back.
+        assert retro._bridge_sublineage(cfg, {}, {"T"}) is cfg
+        assert retro._bridge_sublineage(cfg, {"c": "C"}, {"C"}) is cfg
+        assert retro._bridge_sublineage({"drift": {}}, renamed, {"T"}) == {"drift": {}}
 
 
 def write_dataset(tmp_path: Path, deposited: dict[str, str | None]):
