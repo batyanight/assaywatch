@@ -617,18 +617,25 @@ def main(argv: list[str] | None = None) -> int:
         doi = a.citation.doi
         read_from = "predict" if a.source.predict_protocol else ""
         pmcid, text, printed, src = None, None, [], ""
+        image_only = ""  # name of a local copy with no text that PMC's text then replaced
         hit = local_paper(a, by_doi, everything) if everything else None
         if hit:
             text, pdf_path = hit
             src = f"{pdf_path.suffix.lstrip('.').lower()}:{pdf_path.name}"
-        if text is None and doi:
+        # A local copy with no text (an image-only PDF) asks PMC too. If PMC has
+        # nothing either, the empty local copy stays the source (verdict `no-oligos`).
+        if not text and doi:
             pmcid = pmcid_for(doi, args.email)
             time.sleep(ncbi_interval())
             if pmcid:
-                text = paper_text(pmcid)
+                pmc_text = paper_text(pmcid)
                 time.sleep(ncbi_interval())
-                if text:
-                    src = f"pmc:{pmcid}"
+                if pmc_text:
+                    if text == "":
+                        image_only = pdf_path.name
+                    text, src = pmc_text, f"pmc:{pmcid}"
+                elif text is None:
+                    text = pmc_text
         if text:
             printed = printed_oligos(text)
 
@@ -646,6 +653,8 @@ def main(argv: list[str] | None = None) -> int:
                 verdict, note = judge(seq, text, printed, args.cap, o.name, runs=runs, siblings=siblings)
                 if o.modified_from and verdict not in ("exact", "revcomp"):
                     verdict, note = judge_modified(o, verdict, note, text, printed, args.cap)
+                if image_only:
+                    note = f"local copy {image_only} has no text (an image); text from PMC. {note}".rstrip()
             rows.append(
                 {
                     "assay_id": a.id,
