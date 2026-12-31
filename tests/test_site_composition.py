@@ -381,3 +381,37 @@ def test_no_spikes_and_an_older_file_render_as_they_did():
     assert "spikes" not in d
     older = {k: v for k, v in d.items() if k != "spikes"}
     assert _composition_block(older) == _composition_block(d)
+
+
+# ---- an entry with no design year (#78) ----
+
+_NO_YEAR_NOTE = "New since design cannot be told for this entry, because its design year is not known."
+
+
+def _page_with(design_year, comp):
+    from test_site import _page
+
+    from assaywatch.site_render import assay_page
+
+    return assay_page(_page(design_year=design_year), "2026-10-31", comp)
+
+
+def test_an_entry_with_no_design_year_says_why_its_table_has_no_new_marks():
+    comp = site_data(_run(_assay()))["assays"]["A"]
+    comp = {**comp, "new_since_design": [False] * len(comp["ids"])}  # what the stage writes
+    page = _page_with(None, comp)
+    assert _NO_YEAR_NOTE in " ".join(page.split())
+    # the sentence sits directly above the table it explains
+    assert page.index(_NO_YEAR_NOTE) < page.index("| Lineage | Records | Share | New since design |")
+
+
+def test_an_entry_with_a_design_year_has_no_note_and_keeps_its_marks():
+    comp = site_data(_run(_assay()))["assays"]["A"]
+    page = _page_with(2011, comp)
+    assert "design year is not known" not in page
+    assert "| C. trachomatis | 30 | 36% | yes |" in " ".join(page.split())
+
+
+def test_the_block_alone_is_unchanged_when_the_caller_says_nothing_about_the_year():
+    comp = site_data(_run(_assay()))["assays"]["A"]
+    assert "design year is not known" not in "\n".join(_composition_block(comp))
