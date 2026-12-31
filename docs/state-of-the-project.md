@@ -62,6 +62,14 @@ nests whose paper reports them amplifying a divergent virus from a handful of
 positives, which is a mismatch between what the paper claims and what the status
 measures, not only a scoring error.
 
+**The target for `declining`, and it is unmet.** A `declining` flag is judged against the
+base rate of failure, not a fixed precision: on a held-out set, the lower bound of the
+precision interval has to exceed the share of documented cases that were real failures.
+On the development set the base rate is 11 of 43 (26%) and the precision interval starts
+at 15%, so it does not clear. The precision lines of `scripts/retrospective.py` now print
+the base rate and the word `clears` or `does not clear` for every set. No held-out set is
+large enough to test the target yet (`ROADMAP.md`, decision 1).
+
 **So a status is worth reading, not quoting.** `declining` means "worth looking
 at". It does not mean an assay has failed.
 

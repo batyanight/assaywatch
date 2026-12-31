@@ -199,3 +199,53 @@ def test_a_fraction_whose_second_part_looks_like_a_year_is_one_unit(tmp_path, ca
 def test_documented_percent_and_year_rules(tmp_path, capsys):
     # An output 50% satisfies an entry 0.5; a bare integer 1900-2099 is a year and is not looked up.
     assert _run(tmp_path, capsys, "Rate 0.5 with 2016 samples.\n", "rate 50%\n") == (0, [])
+
+
+# --- a ratio in brackets is checked against the fraction before it (#64) -----------------
+
+
+def test_a_bracketed_ratio_is_checked_against_its_fraction(tmp_path, capsys):
+    # 52/56 = 0.92857...: 0.93 is right, 0.94 is not. The fraction itself is still looked up.
+    ok = _run(tmp_path, capsys, "Sensitivity 52/56 (0.93).\n", "hits 52/56\n")
+    assert ok == (0, [])
+    status, lines = _run(tmp_path, capsys, "Sensitivity 52/56 (0.94).\n", "hits 52/56\n")
+    assert status == 1
+    assert [ln.split("\t")[:2] for ln in lines] == [["1", "0.94"]]
+
+
+def test_a_wrong_ratio_is_reported_even_when_its_value_is_printed_elsewhere(tmp_path, capsys):
+    status, lines = _run(tmp_path, capsys, "Sensitivity 52/56 (0.94).\n", "hits 52/56\nother 0.94\n")
+    assert status == 1
+    assert [ln.split("\t")[1] for ln in lines] == ["0.94"]
+
+
+def test_a_bracketed_percentage_is_checked_to_its_own_precision(tmp_path, capsys):
+    out = "hits 52/56\n"
+    assert _run(tmp_path, capsys, "Found 52/56 (93%) and 52 of 56 (92.9%).\n", out) == (0, [])
+    status, lines = _run(tmp_path, capsys, "Found 52/56 (94%).\n", out)
+    assert status == 1
+    assert [ln.split("\t")[1] for ln in lines] == ["94%"]
+
+
+def test_ratio_rounding_is_half_up_or_half_even_at_the_stated_places(tmp_path, capsys):
+    # 1/8 = 0.125 exactly: 0.13 (half up) and 0.12 (half even) both pass, 0.14 and 0.11 do not.
+    out = "hits 1/8\n"
+    assert _run(tmp_path, capsys, "A 1/8 (0.13) and 1/8 (0.12).\n", out) == (0, [])
+    _, lines = _run(tmp_path, capsys, "A 1/8 (0.14) and 1/8 (0.11).\n", out)
+    assert [ln.split("\t")[1] for ln in lines] == ["0.14", "0.11"]
+    # Truncation is not rounding: 52/56 = 0.92857 is not 0.92.
+    assert _run(tmp_path, capsys, "B 52/56 (0.92).\n", "hits 52/56\n")[0] == 1
+
+
+def test_a_ratio_not_straight_after_a_fraction_is_left_to_the_output_lookup(tmp_path, capsys):
+    assert _run(tmp_path, capsys, "Rate (0.93) overall.\n", "rate 0.93\n") == (0, [])
+    _, lines = _run(tmp_path, capsys, "Rate (0.94) overall.\n", "rate 0.93\n")
+    assert [ln.split("\t")[1] for ln in lines] == ["0.94"]
+    # A bracket that holds more than the ratio is not paired either.
+    assert _run(tmp_path, capsys, "Found 52/56 (0.93, n = 56).\n", "52/56\n0.93\n56\n") == (0, [])
+
+
+def test_a_fraction_with_a_zero_denominator_cannot_have_a_ratio(tmp_path, capsys):
+    status, lines = _run(tmp_path, capsys, "Found 0/0 (0.00).\n", "hits 0/0\n")
+    assert status == 1
+    assert [ln.split("\t")[1] for ln in lines] == ["0.00"]
