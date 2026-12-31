@@ -39,8 +39,8 @@ and optimistic. On the 2026-10-31 run:
 
 | measure | result | 95% credible interval |
 |---|---|---|
-| documented failures detected | **6 of 11** | — |
-| of those the tool judged at all | 6 of 8 | — |
+| documented failures detected | **7 of 11** | — |
+| of those the tool judged at all | 7 of 8 | — |
 | `declining` calls that matched documented failures | **4 of 10 (40%)** | 15–70% |
 | false positives among working assays | 4 of 32 (12%) | — |
 
@@ -58,7 +58,7 @@ There are three, and all have been used.
 
 | set | failures detected | `declining` calls that were real | false positives |
 |---|---|---|---|
-| development (in-sample) | 6 of 11 | 4 of 10 | 4 of 32 |
+| development (in-sample) | 7 of 11 | 4 of 10 | 4 of 32 |
 | held-out 1 | 3 of 9 | 1 of 5 | 0 of 17 |
 | held-out 2 | 2 of 3 | 0 of 4 | 4 of 10 |
 | held-out 3 | 1 of 2 | 1 of 1 | 0 of 0 |

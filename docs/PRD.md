@@ -62,7 +62,7 @@ on 2026-11-06.** Counts are from the validator that day; ROADMAP is the only to-
 - **Registry correctness:** oligos checked against the cited paper, `amplicon_bp` measured on real records, DOI
   approved only by Crossref. [C: validator; rest I]
 - **Retrospective validation (tier-2):** re-run as of a date before a paper reported a failure; classify
-  works/fails/partial; undecided statuses tabulated apart. Development set (50 cases, in-sample): 6/11 failures
+  works/fails/partial; undecided statuses tabulated apart. Development set (50 cases, in-sample): 7/11 failures
   caught, `declining` precision 4/10, false alarms 4/32; held-out sets scored worse. One confirming drift case
   (influenza A M1, Ward 2004 vs Yang 2014). [I: quoted, not recomputed]
 - **Bench panels:** per-strain wet-lab results used to compare scoring changes. [I]

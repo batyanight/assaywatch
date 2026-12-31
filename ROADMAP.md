@@ -1239,7 +1239,7 @@ p = 0.019 -> 0.071). **S4/M1 shipped** 2026-10-27.
   assays of one chemistry, which are not exchangeable in any honest sense, so the prior
   does real work where the within-assay layer's barely did. Not built. What it would be
   worth: tier-2 declines to judge 3 of its 11 documented failures, which is the whole
-  difference between "6/11 caught" and "6/8 among the cases it judged at all".
+  difference between "7/11 caught" and "7/8 among the cases it judged at all".
 
 - **The trend test counted clones as evidence, and 35 of 64 significant declines do not
   survive the correction** (built 2026-10-30, `docs/journal/2026-10-30-footprint-trend.md`).

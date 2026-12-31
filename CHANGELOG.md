@@ -11,7 +11,18 @@ because none of them can be recomputed without the archives.
 
 ## Unreleased
 
-Nothing yet.
+- **The development-set figure for the 2026-10-31 run is now 7 of 11 documented failures
+  caught (was 6 of 11), and 7 of the 8 it judged (was 6 of 8).** The run's calls did not
+  change. On 2026-11-01 the scope of `Haemosporida_cytb_Hellgren_2004_HaemNFI` gained taxid
+  31272 (`Plasmodium sp.`, which NCBI files under no subgenus and which holds many avian
+  lineages), and `scripts/retrospective.py` applies scope over stored calls, so that entry's
+  case as of 2016-12-31 now reads `low coverage` on the 2026-10-31 calls where v0.1.0 read
+  `stable`. With taxid 31272 taken out of the scope, the same command prints 6/11 again.
+  The 2026-11-02 rename then lost the catch of influenza A M1 (Spackman 2002), because the
+  script's registry rules no longer reached rows under the old id, so the tree printed 6/11
+  and a precision of 3/9 until #75 restored it. Precision of `declining` (4/10) and false
+  alarms (4/32) are the same as in v0.1.0. The scope change came after the v0.1.0 run, so
+  the v0.1.0 entry below keeps the 6/11 that run printed.
 
 ## v0.3.0 — 2026-11-11
 
