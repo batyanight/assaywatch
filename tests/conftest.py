@@ -14,6 +14,7 @@ FAST_FILES = frozenset(
     f"test_{name}.py"
     for name in (
         "accession",
+        "asm_taxid_effect",
         "chance",
         "chance_pair",
         "check_journal_numbers",
@@ -29,6 +30,7 @@ FAST_FILES = frozenset(
         "loci",
         "metadata",
         "nested",
+        "otwell_confusion",
         "profile_slurm_air",
         "refseq_twins",
         "registry",
