@@ -282,3 +282,191 @@ def test_a_transient_failure_names_the_row_and_doi_on_stderr(tmp_path, capsys):
     seen = capsys.readouterr()
     assert "row 1" in seen.err and "10.9999/good.1" in seen.err
     assert "ACGT" not in seen.out + seen.err
+
+
+# --- the earlier-paper columns (#67) -----------------------------------------------------
+
+EARLIER = ["reviewed_designed_here", "earlier_doi", "earlier_doi_trace", "earlier_by"]
+REV, TRC = "10.9999/earlier.rev", "10.9999/earlier.trc"
+
+
+def tsv_earlier(tmp_path: Path, rows: list[list[str]], columns: list[str] | None = None) -> Path:
+    """Rows shaped like GOOD, then some or all of the four earlier-paper columns."""
+    cols = EARLIER if columns is None else columns
+    p = tmp_path / "tier-export.tsv"
+    lines = ["\t".join([*COLUMNS, *cols])] + ["\t".join(r) for r in rows]
+    p.write_text("\n".join(lines) + "\n")
+    return p
+
+
+def run_one(tmp_path: Path, row: list[str], columns: list[str] | None = None) -> dict:
+    out = tmp_path / "tier"
+    src = tsv_earlier(tmp_path, [row], columns)
+    import_tier.import_tier(src, out, email="x@example.org", get=Crossref())
+    return yaml.safe_load(next(out.glob("*.yaml")).read_text())
+
+
+def review_note(doc: dict) -> str:
+    (item,) = doc["needs_review"]
+    return item["note"]
+
+
+def test_a_no_call_is_false_and_its_note_holds_the_review_doi(tmp_path):
+    doc = run_one(tmp_path, [*GOOD, "no", REV, "", "review"])
+    assert doc["citation"]["oligos_designed_here"] is False
+    assert review_note(doc).startswith(import_tier.NOTE)
+    assert f"Earlier paper (review): {REV}" in review_note(doc)
+
+
+@pytest.mark.parametrize("call", ["yes", "unclear", ""])
+def test_a_yes_an_unclear_and_a_blank_call_stay_null(tmp_path, call):
+    doc = run_one(tmp_path, [*GOOD, call, "", "", ""])
+    assert doc["citation"]["oligos_designed_here"] is None
+
+
+def test_review_and_trace_dois_that_differ_both_appear_review_first(tmp_path):
+    note = review_note(run_one(tmp_path, [*GOOD, "no", REV, TRC, "review"]))
+    assert note.index(f"(review): {REV}") < note.index(f"(trace): {TRC}")
+
+
+def test_only_a_trace_doi_is_labelled_as_the_traces(tmp_path):
+    note = review_note(run_one(tmp_path, [*GOOD, "no", "", TRC, "trace"]))
+    assert f"Earlier paper (trace): {TRC}" in note
+    assert "(review)" not in note
+
+
+def test_one_doi_from_both_readers_is_shown_once_with_both_labels(tmp_path):
+    note = review_note(run_one(tmp_path, [*GOOD, "no", REV, REV, "both"]))
+    assert note.count(REV) == 1 and f"(review and trace): {REV}" in note
+
+
+def test_a_hand_file_doi_is_labelled_as_the_hand_files(tmp_path):
+    note = review_note(run_one(tmp_path, [*GOOD, "no", REV, "", "hand"]))
+    assert f"Earlier paper (hand file): {REV}" in note and "(review)" not in note
+
+
+def test_a_yes_call_with_an_earlier_doi_shows_the_doi_and_stays_null(tmp_path):
+    doc = run_one(tmp_path, [*GOOD, "yes", REV, "", "review"])
+    assert doc["citation"]["oligos_designed_here"] is None
+    assert REV in review_note(doc)
+
+
+def test_a_file_without_the_four_columns_gives_todays_entry_field_for_field(tmp_path):
+    out = tmp_path / "tier"
+    import_tier.import_tier(tsv(tmp_path, GOOD), out, email="x@example.org", get=Crossref())
+    doc = yaml.safe_load(next(out.glob("*.yaml")).read_text())
+    assert doc["needs_review"] == [{"flag": "literature_mined", "note": import_tier.NOTE}]
+    assert doc["citation"] == {
+        "doi": "10.9999/good.1", "claim": None, "description": None, "design_year": 2015,
+        "n_sequences_at_design": None, "doi_verified": True,
+        "reference": "Quill et al. 2015. A made-up paper. J Fake", "oligos_designed_here": None,
+    }  # fmt: skip
+
+
+def test_blank_columns_write_the_same_bytes_as_no_columns(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    import_tier.import_tier(
+        tsv(tmp_path / "a", GOOD), tmp_path / "a" / "t", email="x@example.org", get=Crossref()
+    )
+    blank = tsv_earlier(tmp_path / "b", [[*GOOD, "", "", "", ""]])
+    import_tier.import_tier(blank, tmp_path / "b" / "t", email="x@example.org", get=Crossref())
+    (a,) = (tmp_path / "a" / "t").glob("*.yaml")
+    (b,) = (tmp_path / "b" / "t").glob("*.yaml")
+    assert a.read_bytes() == b.read_bytes()
+
+
+def test_required_is_unchanged():
+    assert import_tier.REQUIRED == (
+        "kind", "forward", "reverse", "probe", "designer", "designer_year",
+        "target_status", "taxid", "target_name", "amplicon",
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("call", ["no", "yes", "unclear", ""])
+def test_citation_doi_is_the_designers_in_every_case(tmp_path, call):
+    doc = run_one(tmp_path, [*GOOD, call, REV, TRC, "both"])
+    assert doc["citation"]["doi"] == "10.9999/good.1"
+
+
+def test_a_no_row_with_earlier_dois_validates_and_loads(tmp_path):
+    out = tmp_path / "tier"
+    src = tsv_earlier(tmp_path, [[*GOOD, "no", REV, TRC, "review"]])
+    import_tier.import_tier(src, out, email="x@example.org", get=Crossref())
+    assay = registry.load_one(next(out.glob("*.yaml")))  # validates against the schema
+    assert assay.citation.oligos_designed_here is False
+
+
+def test_a_file_with_some_of_the_columns_reads_them_and_treats_the_rest_as_blank(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    doc = run_one(tmp_path / "a", [*GOOD, "no", TRC], ["reviewed_designed_here", "earlier_doi_trace"])
+    assert doc["citation"]["oligos_designed_here"] is False
+    assert f"Earlier paper (trace): {TRC}" in review_note(doc)
+    doc = run_one(tmp_path / "b", [*GOOD, REV], ["earlier_doi"])
+    assert doc["citation"]["oligos_designed_here"] is None
+    assert f"Earlier paper (review): {REV}" in review_note(doc)
+
+
+def test_an_unknown_call_refuses_the_file_before_any_lookup_or_write(tmp_path, capsys):
+    out = tmp_path / "tier"
+    src = tsv_earlier(tmp_path, [[*GOOD, "yes", "", "", ""], [*PROBED, "maybe", "", "", ""]])
+    get = Crossref()
+    with pytest.raises(SystemExit) as err:
+        import_tier.import_tier(src, out, email="x@example.org", get=get)
+    assert "row 2" in str(err.value) and "reviewed_designed_here" in str(err.value)
+    assert not out.exists() and get.calls == []
+
+
+def test_a_non_doi_earlier_value_is_left_out_of_the_note(tmp_path):
+    note = review_note(run_one(tmp_path, [*GOOD, "no", "pmid:123", TRC, "review"]))
+    assert "pmid:123" not in note and TRC in note
+
+
+def test_a_row_shorter_than_the_header_still_imports(tmp_path):
+    out = tmp_path / "tier"
+    src = tmp_path / "tier-export.tsv"
+    src.write_text("\t".join([*COLUMNS, *EARLIER]) + "\n" + "\t".join(GOOD) + "\n")  # no trailing cells
+    counts = import_tier.import_tier(src, out, email="x@example.org", get=Crossref())
+    assert counts.written == 1
+    assert registry.load_one(next(out.glob("*.yaml"))).citation.oligos_designed_here is None
+
+
+def test_an_unknown_call_in_a_row_that_is_skipped_anyway_does_not_refuse_the_file(tmp_path):
+    incomplete = ["partial", *GOOD[1:], "maybe", "", "", ""]
+    no_doi = [*GOOD[:4], "pmid:123", *GOOD[5:], "maybe", "", "", ""]
+    src = tsv_earlier(tmp_path, [[*GOOD, "", "", "", ""], incomplete, no_doi])
+    counts = import_tier.import_tier(src, tmp_path / "t", email="x@example.org", get=Crossref())
+    assert (counts.written, counts.incomplete, counts.no_doi) == (1, 1, 1)
+
+
+# --- design year of a `no` set (#67, decided 2026-12-31: null) ---------------------------------
+
+
+@pytest.mark.parametrize("call", ["no", "No", " NO "])
+def test_a_no_call_writes_a_null_design_year_and_keeps_the_designers_doi(tmp_path, call):
+    doc = run_one(tmp_path, [*GOOD, call, REV, "", "review"])
+    assert doc["citation"]["design_year"] is None
+    assert doc["citation"]["doi"] == "10.9999/good.1"
+
+
+@pytest.mark.parametrize("call", ["yes", "unclear", ""])
+def test_any_other_call_keeps_the_design_year(tmp_path, call):
+    doc = run_one(tmp_path, [*GOOD, call, REV, TRC, "both"])
+    assert doc["citation"]["design_year"] == 2015
+
+
+def test_a_no_draft_loads_and_lists_the_design_year_as_missing_for_promotion(tmp_path):
+    out = tmp_path / "tier"
+    import_tier.import_tier(
+        tsv_earlier(tmp_path, [[*GOOD, "no", REV, "", "review"]]), out, email="x@example.org", get=Crossref()
+    )
+    assay = registry.load_one(next(out.glob("*.yaml")))
+    assert assay.status.value == "draft"
+    assert "citation.design_year" in assay.missing_for_active
+
+
+def test_a_no_row_is_written_and_counted_like_any_other(tmp_path):
+    src = tsv_earlier(tmp_path, [[*GOOD, "no", "", "", ""], [*BAD, "no", "", "", ""]])
+    counts = import_tier.import_tier(src, tmp_path / "t", email="x@example.org", get=Crossref())
+    assert (counts.written, counts.unconfirmed) == (1, 1)

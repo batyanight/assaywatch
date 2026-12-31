@@ -1,8 +1,15 @@
 """`assaywatch import-tier <tier-export.tsv>`: one draft entry per literature-mined set.
 
 The input is a tier export of LitWatch's candidates file (`retro.py set-queue`,
-`-candidates.tsv`): one row per candidate set, with the columns named in REQUIRED. Each
-row whose designer paper has a DOI that Crossref confirms becomes a draft entry in
+`-candidates.tsv`): one row per candidate set, with the columns named in REQUIRED. Four
+optional columns, `reviewed_designed_here`, `earlier_doi`, `earlier_doi_trace` and
+`earlier_by`, are read when present (any subset; an absent one reads as blank). A `no` in
+`reviewed_designed_here` writes `citation.oligos_designed_here: false`; `yes`, `unclear` and
+blank leave it null; any other value refuses the file before a lookup or a write. The earlier
+DOIs are appended to the `literature_mined` note, labelled review, trace or hand file.
+`citation.doi` stays the designer's DOI. A `no` set also gets `citation.design_year: null`, because
+the designer's year is not the year the oligos were designed (Batya, 2026-12-31). Every other row
+keeps its year. Each row whose designer paper has a DOI that Crossref confirms becomes a draft entry in
 `--out` (default `local/tier/`, gitignored), flagged `literature_mined`, an open
 flag, so nothing mined can go live until a person has read the paper's own table.
 
@@ -46,6 +53,8 @@ REQUIRED = (
     "kind", "forward", "reverse", "probe", "designer", "designer_year",
     "target_status", "taxid", "target_name", "amplicon",
 )  # fmt: skip
+#: Optional tier-export columns (LitWatch's earlier-paper columns, #67). Read when present, never required.
+_EARLIER_CALLS = ("yes", "no", "unclear", "")
 ROOT = Path(__file__).resolve().parents[1]
 #: Seconds between Crossref lookups (#48): the one rate measured, 100 lookups at 1 a second
 #: with every reply an answer. 2,806 rows take at least 2,806 s (47 minutes) plus latency.
@@ -96,8 +105,66 @@ def _slug(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "_", text).strip("_")
 
 
+def _cell(row: dict[str, str], key: str) -> str:
+    """A stripped cell; "" when the column is absent or the row is shorter than the header."""
+    return (row.get(key) or "").strip()
+
+
+def _skip_reason(row: dict[str, str]) -> str | None:
+    """`incomplete` or `no_doi` when the row is skipped before any lookup, else None."""
+    if (
+        row["kind"] != "complete"
+        or not row["forward"]
+        or not row["reverse"]
+        or not row["taxid"].isdigit()
+        or row["taxid"] == "0"
+    ):
+        return "incomplete"
+    if not row["designer"].strip().startswith("10."):
+        return "no_doi"
+    return None
+
+
+def _earlier_note(row: dict[str, str]) -> str:
+    """The earlier paper's DOIs as free text for the review flag's note; "" when there is none.
+
+    Review's DOI first, the trace's second, each labelled. `earlier_doi` is labelled by
+    `earlier_by`: `hand` is the hand file's, `trace` is the trace's, anything else the review's.
+    Only values that start with "10." are shown. One DOI that both columns hold is shown once
+    with both labels. Absent columns read as blank.
+    """
+    first = _cell(row, "earlier_doi")
+    second = _cell(row, "earlier_doi_trace")
+    by = _cell(row, "earlier_by").lower()
+    first_label = {"hand": "hand file", "trace": "trace"}.get(by, "review")
+    found: list[tuple[str, list[str]]] = []
+    for doi, label in ((first, first_label), (second, "trace")):
+        if not doi.startswith("10."):
+            continue
+        for seen, labels in found:
+            if seen.lower() == doi.lower():
+                if label not in labels:
+                    labels.append(label)
+                break
+        else:
+            found.append((doi, [label]))
+    return " ".join(f"Earlier paper ({' and '.join(labels)}): {doi}." for doi, labels in found)
+
+
+def _check_calls(rows: list[dict[str, str]], src: Path) -> None:
+    """Refuse the whole file when a row that would be looked up has a `reviewed_designed_here`
+    value LitWatch does not write. A row skipped as incomplete or without a DOI is not read."""
+    for n, row in enumerate(rows, start=1):
+        if _skip_reason(row) is None and _cell(row, "reviewed_designed_here").lower() not in _EARLIER_CALLS:
+            raise SystemExit(
+                f"import-tier: {src}: row {n}: reviewed_designed_here is not yes, no, unclear or blank"
+            )
+
+
 def _entry(row: dict[str, str], cit: papers.Citation, doi: str) -> dict:
     year = int(row["designer_year"] or 0) or cit.year
+    if _cell(row, "reviewed_designed_here").lower() == "no":
+        year = None  # the designer paper printed these oligos but did not design them (#67)
     author = cit.first_author
     reference = f"{author} et al. {cit.year}. {cit.title}. {cit.journal}".strip()
     probe = row["probe"].strip()
@@ -117,8 +184,15 @@ def _entry(row: dict[str, str], cit: papers.Citation, doi: str) -> dict:
             "reference": reference,
         },
         "status": "draft",
-        "needs_review": [{"flag": ReviewFlag.literature_mined.value, "note": NOTE}],
+        "needs_review": [
+            {
+                "flag": ReviewFlag.literature_mined.value,
+                "note": " ".join(p for p in (NOTE, _earlier_note(row)) if p),
+            }
+        ],
     }
+    if _cell(row, "reviewed_designed_here").lower() == "no":
+        doc["citation"]["oligos_designed_here"] = False
     if probe:
         doc["oligos"]["probe"] = {"seq": probe}
     if amplicon > 0:
@@ -162,24 +236,20 @@ def import_tier(
         if missing:
             raise SystemExit(f"import-tier: {src} lacks columns {', '.join(missing)}")
         rows = list(reader)
+    _check_calls(rows, src)
     counts = Counts()
     written = _already_written(out)
     asked = False
     for row in rows:
         counts.read += 1
-        if (
-            row["kind"] != "complete"
-            or not row["forward"]
-            or not row["reverse"]
-            or not row["taxid"].isdigit()
-            or row["taxid"] == "0"
-        ):
+        reason = _skip_reason(row)
+        if reason == "incomplete":
             counts.incomplete += 1
             continue
-        doi = row["designer"].strip()
-        if not doi.startswith("10."):
+        if reason == "no_doi":
             counts.no_doi += 1
             continue
+        doi = row["designer"].strip()
         if _set_key(doi, int(row["taxid"]), row["forward"], row["reverse"], row["probe"]) in written:
             counts.existing += 1
             continue
