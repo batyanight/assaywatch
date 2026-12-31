@@ -8,7 +8,7 @@
     [`GLOSSARY.md`](https://github.com/batyanight/assaywatch/blob/main/GLOSSARY.md)
     propagate here.
     Terms are cross-linked: the first mention of another defined term in a
-    definition links to it (178 links).
+    definition links to it (179 links).
     `status` is defined by more than one entry and so
     deliberately not linked.
 
@@ -57,6 +57,8 @@ word for a concept.
 **pending entry**{: #term-pending-entry } — an [assay](#term-assay) YAML waiting for a verified DOI; it sits in `pending/`, is never screened, and is checked with `python -m assaywatch.validate pending --pending` (`CLAUDE.md`).
 
 **literature_mined**{: #term-literature-mined } — open [review flag](#term-review-flag) on a draft entry written by `assaywatch import-tier` from a LitWatch tier export: a script read the oligos and size from a paper's text and a person has not yet checked them against its table. Open, so it keeps the entry out of `registry/`, but it does not withhold a status: an unreviewed-tier report scores the entry and labels its row (`report._SCORED_THOUGH_OPEN`; Batya, 2026-12-28, #41) (`review.py`, `import_tier.py`).
+
+**earlier paper**{: #term-earlier-paper } — the paper a set's oligos were taken from when the designer paper did not design them (LitWatch's term). `assaywatch import-tier` reads four optional tier-export columns: `reviewed_designed_here` (`yes`, `no`, `unclear` or blank; `no` writes `citation.oligos_designed_here: false` and `citation.design_year: null`, every other value leaves both as they were), `earlier_doi`, `earlier_doi_trace` and `earlier_by`. The DOIs go into the `literature_mined` [flag](#term-flag)'s note, labelled review, trace or hand file. `citation.doi` stays the designer's DOI (`import_tier.py`).
 
 **review flag (needs_review)**{: #term-review-flag } — a controlled-vocabulary tag on an entry that can be filtered on, e.g. `oligos_read_from_figure`, `not_screenable`, `thin_evidence`; the specifics of one case go in prose, not the [flag](#term-flag) (`review.py`).
 

@@ -46,6 +46,8 @@ word for a concept.
 
 **literature_mined** — open review flag on a draft entry written by `assaywatch import-tier` from a LitWatch tier export: a script read the oligos and size from a paper's text and a person has not yet checked them against its table. Open, so it keeps the entry out of `registry/`, but it does not withhold a status: an unreviewed-tier report scores the entry and labels its row (`report._SCORED_THOUGH_OPEN`; Batya, 2026-12-28, #41) (`review.py`, `import_tier.py`).
 
+**earlier paper** — the paper a set's oligos were taken from when the designer paper did not design them (LitWatch's term). `assaywatch import-tier` reads four optional tier-export columns: `reviewed_designed_here` (`yes`, `no`, `unclear` or blank; `no` writes `citation.oligos_designed_here: false` and `citation.design_year: null`, every other value leaves both as they were), `earlier_doi`, `earlier_doi_trace` and `earlier_by`. The DOIs go into the `literature_mined` flag's note, labelled review, trace or hand file. `citation.doi` stays the designer's DOI (`import_tier.py`).
+
 **review flag (needs_review)** — a controlled-vocabulary tag on an entry that can be filtered on, e.g. `oligos_read_from_figure`, `not_screenable`, `thin_evidence`; the specifics of one case go in prose, not the flag (`review.py`).
 
 **nested protocol** — a nested or semi-nested protocol, stored as one entry per round, each screened as an independent assay and then cross-warned (`nested.py`).
