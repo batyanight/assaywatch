@@ -252,7 +252,10 @@ def index_papers(paper_dir: Path) -> tuple[dict[str, tuple[str, Path]], list[tup
         stem = identity_stem(path).replace("_", "/")
         named_doi = stem.lower() if DOI_IN_TEXT.fullmatch(stem) else None
         text = file_text(path)
-        if not text:
+        if not text and not named_doi:
+            # Nothing readable and no DOI in the name: not a paper we can use.
+            # A DOI-named file with no text is kept (see below): the PDF is
+            # here, its text just cannot be read.
             continue
         # A paper describing an assay prints its oligos. Requiring at least two
         # oligo-like runs keeps unrelated PDFs out of the index entirely, which

@@ -255,6 +255,24 @@ def test_the_fallback_still_finds_an_older_paper_that_prints_no_doi(tmp_path):
     assert hit is not None and hit[1].name == "scan-1992.txt"
 
 
+@pytest.mark.fast
+def test_a_doi_named_pdf_with_no_text_stays_in_the_index(tmp_path):
+    """A scanned paper named after its DOI is "here, table is an image", not "missing".
+
+    An empty file is not a readable PDF, so `pdf_text` returns "". It used to be
+    skipped before the filename was read, so it looked like a paper not in the
+    folder. An unnamed file with no text is still dropped (personal documents).
+    """
+    (tmp_path / "10.1000_abc123.pdf").write_bytes(b"")
+    (tmp_path / "scan-of-a-letter.pdf").write_bytes(b"")
+    by_doi, everything = vo.index_papers(tmp_path)
+    assert "10.1000/abc123" in by_doi
+    text, path = by_doi["10.1000/abc123"]
+    assert path.name == "10.1000_abc123.pdf"
+    assert vo.printed_oligos(text) == []
+    assert [p.name for _, p in everything] == ["10.1000_abc123.pdf"]
+
+
 def test_a_short_probe_is_judged_apart_from_a_primer():
     """A 13 nt probe printed alone in a primer table reads `exact`; as a primer it cannot.
 
