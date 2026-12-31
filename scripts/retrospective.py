@@ -44,7 +44,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -75,6 +75,8 @@ PARTIAL = {"low coverage"}
 # status added to drift.py reads as "declined" until someone decides what it means, rather
 # than being scored as one of the three outcomes by accident.
 UNDECIDED = {"insufficient data", "no recent data", "no data"}
+
+_V = TypeVar("_V")
 
 
 def precision_lines(rows: list[tuple[str, str, str, str]], intervals: str = "jeffreys") -> list[str]:
@@ -579,6 +581,38 @@ def id_aliases(renamed: dict[str, str]) -> dict[str, set[str]]:
     return out
 
 
+def _bridge_renamed(
+    keyed: dict[str, _V] | None, renamed: dict[str, str], current: set[str]
+) -> dict[str, _V] | None:
+    """`keyed` with each pre-rename id also given the entry of the id it was renamed to.
+
+    The maps built from the registry (chemistry, scope, exclusion, query taxid) are keyed
+    by current ids. A calls table from before a rename holds its rows under the old id,
+    so without this a lookup by row id misses: on the 2026-10-31 calls the rule that a
+    `reduced` probe call is not a detection was skipped for an assay whose case had been
+    bridged to its old-id rows, and its `reduced` calls counted as detections.
+
+    Forward only, old id to new, following a chain of renames to the first id that is a
+    current registry id. An old id that is itself a current id (`current`, the registry's
+    ids) keeps whatever the registry says about it, including nothing: a scope or
+    exclusion map has no key for an assay that declares none, and that absence is the
+    assay's own entry, not a gap to fill. With no rename rows `keyed` is returned as is.
+    """
+    if not keyed or not renamed:
+        return keyed
+    out = dict(keyed)
+    for old in renamed:
+        if old in current:
+            continue
+        seen, new = {old}, renamed[old]
+        while new not in current and new in renamed and new not in seen:
+            seen.add(new)
+            new = renamed[new]
+        if new in keyed:
+            out[old] = keyed[new]
+    return out
+
+
 def resolve_assay_id(
     assay_id: str, present: set[str], aliases: dict[str, set[str]], removed: set[str]
 ) -> tuple[str | None, str | None]:
@@ -620,31 +654,44 @@ def main(argv: list[str] | None = None) -> int:
         "--renames",
         type=Path,
         default=ROOT / "local" / "rename-mapping.tsv",
-        help="assay-ID rename mapping, so a case still matches a calls table from before a rename",
+        help="assay-ID rename mapping, so a case and the registry's rules still reach a calls table from before a rename",
     )
     args = ap.parse_args(argv)
 
     calls = args.calls or newest_run(ROOT / "results")
     if args.calls is None:
         print(f"scoring {calls.parent.name}/{calls.name}", file=sys.stderr)
+    from assaywatch import registry as registry_mod
+
     cfg = load_config(args.config)
-    scope_map, exclude_map = _build_scope_map(args.registry) if args.registry.is_dir() else (None, None)
-    query_taxids = _query_taxids(args.registry) if args.registry.is_dir() else None
+    registry = args.registry if args.registry.is_dir() else None
+    scope_map, exclude_map = _build_scope_map(registry) if registry else (None, None)
+    query_taxids = _query_taxids(registry) if registry else None
+    # A calls table from before a rename holds rows under the old id, and every map above
+    # is keyed by the current one. Bridged here, where the rename map is known, so the
+    # rules those maps carry reach the old-id rows.
+    renamed, removed = rename_map(args.renames)
+    current = {p.stem for p in registry_mod.files(registry)} if registry else set()
+    scope_map = _bridge_renamed(scope_map, renamed, current)
+    exclude_map = _bridge_renamed(exclude_map, renamed, current)
+    query_taxids = _bridge_renamed(query_taxids, renamed, current)
+
+    def evidence_for_calls() -> Evidence:
+        evidence = load_evidence(calls, args.retrieved, cfg, query_taxids, registry)
+        evidence.chemistry = _bridge_renamed(evidence.chemistry, renamed, current)
+        return evidence
 
     if not args.cases:
         if not args.as_of:
             ap.error("give --as-of, or --cases")
-        drifts, n = status_as_of(
-            calls,
-            args.retrieved,
+        drifts, n = status_from_evidence(
+            evidence_for_calls(),  # one question, so one load
             cfg,
             args.as_of,
             set(args.assay) if args.assay else None,
             scope_map=scope_map,
             exclude_map=exclude_map,
-            query_taxids=query_taxids,
-            registry=args.registry if args.registry.is_dir() else None,
-        )  # one question, so one load
+        )
         print(f"{calls}, as of {args.as_of} ({n} records deposited before then)\n")
         for aid, a in sorted(drifts.items()):
             frac = "-" if a.recent_fraction is None else f"{a.recent_fraction:.1%}"
@@ -655,15 +702,13 @@ def main(argv: list[str] | None = None) -> int:
     # Comment lines carry each case's provenance; strip them before the header is read.
     body = [ln for ln in args.cases.read_text().splitlines() if ln.strip() and not ln.startswith("#")]
     cases = list(csv.DictReader(body, delimiter="\t"))
-    registry = args.registry if args.registry.is_dir() else None
-    evidence = load_evidence(calls, args.retrieved, cfg, query_taxids, registry)  # once, not once per case
+    evidence = evidence_for_calls()  # once, not once per case
 
     # Resolve every case id BEFORE scoring any of them, and refuse to report a
     # confusion matrix that silently omits cases. An id matching nothing is a
     # bookkeeping fault, not evidence about an assay, so it must not reach the
     # tally as `undecided`.
     present = set(evidence.by_assay)
-    renamed, removed = rename_map(args.renames)
     aliases = id_aliases(renamed)
     resolved: dict[int, tuple[str | None, str | None]] = {}
     absent: list[str] = []

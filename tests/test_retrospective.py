@@ -265,6 +265,198 @@ def test_resolve_assay_id_prefers_an_exact_hit_over_an_alias():
     assert rid == "old" and "renamed" in why
 
 
+class TestRegistryMapsReachRowsUnderAPreRenameId:
+    """A calls table from before a rename holds its rows under the OLD id, and the registry
+    is keyed by the NEW one. The case id was already bridged through the rename map; the
+    maps built from the registry (chemistry, scope and exclusion, query taxid) were not, so
+    a `reduced` probe call on the old-id rows counted as a detection. Ids here are invented.
+    """
+
+    OLD, NEW = "Oldname_probe_assay", "Newname_probe_assay"
+    AS_OF = "2023-01-01"
+
+    def _dataset(self, tmp_path: Path, recent_call: str, recent_taxid: int, rows_under: str | None = None):
+        """Rows under `rows_under` (the old id by default): 15 records a year from 2012 to
+        2018 all detected, then 15 a year in 2021 and 2022 of which 10 carry `recent_call`
+        on taxid `recent_taxid` and 5 are detected on taxid 100."""
+        aid = rows_under or self.OLD
+        retrieved = tmp_path / "retrieved"
+        (retrieved / "100" / "all").mkdir(parents=True)
+        meta, calls_rows, i = [], [], 0
+        for year in (2012, 2014, 2016, 2018, 2021, 2022):
+            for k in range(15):
+                acc = f"RN{i:06d}"
+                i += 1
+                odd = year >= 2021 and k < 10
+                tx = recent_taxid if odd else 100
+                meta.append(
+                    {
+                        "accession": f"{acc}.1",
+                        "created": f"{year}-03-01",
+                        "updated": f"{year}-03-01",
+                        "taxid": tx,
+                    }
+                )
+                call = recent_call if odd else "detect"
+                calls_rows.append({"assay_id": aid, "record_id": f"{acc}.1", "call": call, "exclusion": ""})
+        with gzip.open(retrieved / "100" / "all" / "2026-10-04.meta.tsv.gz", "wt", newline="") as fh:
+            w = csv.DictWriter(fh, ["accession", "created", "updated", "taxid"], delimiter="\t")
+            w.writeheader()
+            w.writerows(meta)
+        calls = tmp_path / "calls.tsv.gz"
+        with gzip.open(calls, "wt", newline="") as fh:
+            w = csv.DictWriter(fh, ["assay_id", "record_id", "call", "exclusion"], delimiter="\t")
+            w.writeheader()
+            w.writerows(calls_rows)
+        taxa = tmp_path / "taxa.json"
+        taxa.write_text('{"taxa": {"100": "target virus", "999": "near neighbour"}}')
+        cfg = {
+            "drift": dict(CFG["drift"], reduced_not_detected_for=["hydrolysis_probe"]),
+            "lineage": {"taxa_cache": str(taxa), "group_at_rank": None, "unclassified_is_bucket": False},
+        }
+        cfg_path = tmp_path / "config.yaml"
+        cfg_path.write_text(yaml.safe_dump(cfg))
+        (tmp_path / "registry").mkdir()
+        return calls, retrieved, cfg_path
+
+    def _entry(self, tmp_path: Path, aid: str, chemistry: str = "hydrolysis_probe", **target):
+        entry = {
+            "id": aid,
+            "name": "Invented assay",
+            "target": {"taxid": 100, **target},
+            "chemistry": chemistry,
+            "oligos": {
+                "forward": {"name": "f", "seq": "ACGTACGTACGTACGT"},
+                "reverse": {"name": "r", "seq": "TGCATGCATGCATGCA"},
+            },
+            "citation": {"doi": "10.1016/j.jviromet.2013.08.027"},
+        }
+        if chemistry == "hydrolysis_probe":
+            entry["oligos"]["probe"] = {"name": "p", "seq": "ACGTACGTACGTA"}
+        (tmp_path / "registry" / f"{aid}.yaml").write_text(yaml.safe_dump(entry))
+
+    def _renames(self, tmp_path: Path, *rows: str) -> Path:
+        p = tmp_path / "renames.tsv"
+        p.write_text("old_id\taction\tnew_id\treason\n" + "".join(r + "\n" for r in rows))
+        return p
+
+    def _as_of_status(self, capsys, calls, retrieved, cfg_path, registry, renames, assay) -> str:
+        argv = [
+            "--calls", str(calls), "--retrieved", str(retrieved), "--config", str(cfg_path),
+            "--registry", str(registry), "--renames", str(renames), "--as-of", self.AS_OF, "--assay", assay,
+        ]  # fmt: skip
+        assert retro.main(argv) == 0
+        out = capsys.readouterr().out
+        line = next(ln for ln in out.splitlines() if ln.rstrip().endswith(assay))
+        return line[:18].strip()
+
+    def test_the_probe_rule_reaches_rows_under_the_old_id(self, tmp_path, capsys):
+        calls, retrieved, cfg_path = self._dataset(tmp_path, "reduced", 100)
+        self._entry(tmp_path, self.NEW)
+        renames = self._renames(tmp_path, f"{self.OLD}\tRENAME\t{self.NEW}\tinvented")
+        # 20 of the 30 recent calls are `reduced` on a probe assay: not detections.
+        status = self._as_of_status(
+            capsys, calls, retrieved, cfg_path, tmp_path / "registry", renames, self.OLD
+        )
+        assert status == "declining"
+
+    def test_the_probe_rule_reaches_old_id_rows_when_a_case_names_the_new_id(self, tmp_path, capsys):
+        """The path the published precision is measured on."""
+        calls, retrieved, cfg_path = self._dataset(tmp_path, "reduced", 100)
+        self._entry(tmp_path, self.NEW)
+        renames = self._renames(tmp_path, f"{self.OLD}\tRENAME\t{self.NEW}\tinvented")
+        cases = tmp_path / "cases.tsv"
+        cases.write_text(f"assay_id\tas_of\texpect\tsource\n{self.NEW}\t{self.AS_OF}\tfails\tdoi:x\n")
+        argv = _cases_argv(calls, retrieved, cfg_path, cases, renames) + [
+            "--registry",
+            str(tmp_path / "registry"),
+        ]
+        assert retro.main(argv) == 0
+        row = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith(self.NEW))
+        assert "declining" in row and row.rstrip().endswith("agrees"), row
+
+    @pytest.mark.parametrize("target", [{"scope_taxids": [100]}, {"exclusivity_taxids": [999]}])
+    def test_scope_and_exclusion_reach_rows_under_the_old_id(self, tmp_path, capsys, target):
+        # The 20 failing recent records are taxid 999: out of scope, or a claimed exclusion.
+        calls, retrieved, cfg_path = self._dataset(tmp_path, "fail", 999)
+        self._entry(tmp_path, self.NEW, chemistry="conventional", **target)
+        renames = self._renames(tmp_path, f"{self.OLD}\tRENAME\t{self.NEW}\tinvented")
+        status = self._as_of_status(
+            capsys, calls, retrieved, cfg_path, tmp_path / "registry", renames, self.OLD
+        )
+        assert status == "stable"
+
+    def test_the_query_taxid_reaches_a_lineage_entry_under_the_old_id(self, tmp_path, capsys, monkeypatch):
+        calls, retrieved, cfg_path = self._dataset(tmp_path, "detect", 100)
+        self._entry(tmp_path, self.NEW)
+        renames = self._renames(tmp_path, f"{self.OLD}\tRENAME\t{self.NEW}\tinvented")
+        seen = {}
+        real = retro.load_evidence
+
+        def spy(calls_path, retrieved, cfg=None, query_taxids=None, registry=None):
+            seen["query_taxids"] = query_taxids
+            return real(calls_path, retrieved, cfg, query_taxids, registry)
+
+        monkeypatch.setattr(retro, "load_evidence", spy)
+        self._as_of_status(capsys, calls, retrieved, cfg_path, tmp_path / "registry", renames, self.OLD)
+        # A `lineage.sublineage` entry in a config from before the rename is keyed by the
+        # old id, and its `subtaxid` resolver defers at this taxid.
+        assert seen["query_taxids"][self.OLD] == 100
+        assert seen["query_taxids"][self.NEW] == 100
+
+    def test_an_old_id_that_is_also_a_current_id_keeps_its_own_entry(self, tmp_path, capsys):
+        """Reused id: the current assay of that name is not the renamed one, so its own
+        chemistry stands (not a probe: `reduced` counts) and it gains no exclusion it does
+        not declare, even though the map has no scope or exclusion key for it."""
+        calls, retrieved, cfg_path = self._dataset(tmp_path, "reduced", 999)
+        self._entry(tmp_path, self.NEW, exclusivity_taxids=[999])
+        self._entry(tmp_path, self.OLD, chemistry="conventional")
+        renames = self._renames(tmp_path, f"{self.OLD}\tRENAME\t{self.NEW}\tinvented")
+        status = self._as_of_status(
+            capsys, calls, retrieved, cfg_path, tmp_path / "registry", renames, self.OLD
+        )
+        assert status == "stable"  # neither the probe rule nor the exclusion was borrowed
+
+    @pytest.mark.parametrize("rows_under", ["old", "new"])
+    @pytest.mark.parametrize("renames_file", ["missing", "header only"])
+    def test_with_no_rename_rows_the_answer_is_what_it_was(self, tmp_path, capsys, rows_under, renames_file):
+        aid = self.OLD if rows_under == "old" else self.NEW
+        calls, retrieved, cfg_path = self._dataset(tmp_path, "reduced", 100, rows_under=aid)
+        self._entry(tmp_path, self.NEW)
+        renames = tmp_path / "renames.tsv" if renames_file == "missing" else self._renames(tmp_path)
+        cfg = retro.load_config(cfg_path)
+        registry = tmp_path / "registry"
+        before, _ = retro.status_as_of(
+            calls, retrieved, cfg, date.fromisoformat(self.AS_OF), {aid},
+            *retro._build_scope_map(registry), query_taxids=retro._query_taxids(registry), registry=registry,
+        )  # fmt: skip
+        status = self._as_of_status(capsys, calls, retrieved, cfg_path, registry, renames, aid)
+        assert status == before[aid].status
+        # Rows under the new id meet the probe rule directly; under an unbridged old id they do not.
+        assert status == ("declining" if rows_under == "new" else "stable")
+
+    def test_chains_two_olds_to_one_new_cycles_and_removals(self, tmp_path):
+        renames = self._renames(
+            tmp_path,
+            "A\tRENAME\tB\tx",
+            "B\tRENAME\tC\tx",
+            "D\tRENAME\tC\tx",
+            "X\tRENAME\tY\tx",
+            "Y\tRENAME\tX\tx",
+            "GONE\tREMOVE\t\tx",
+        )
+        renamed, removed = retro.rename_map(renames)
+        assert removed == {"GONE"}
+        bridged = retro._bridge_renamed({"C": "probe"}, renamed, {"C"})
+        # A chain, and two old ids to one new; the cycle and the removal find nothing.
+        assert bridged == {"C": "probe", "A": "probe", "B": "probe", "D": "probe"}
+        # A link in the chain that is itself a current id ends the walk there, even when
+        # that id has no key in this map (an assay that declares no scope, say).
+        assert retro._bridge_renamed({"C": "probe"}, renamed, {"B", "C"}) == {"C": "probe", "D": "probe"}
+        assert retro._bridge_renamed(None, renamed, {"C"}) is None
+        assert retro._bridge_renamed({"C": "probe"}, {}, {"C"}) == {"C": "probe"}
+
+
 def write_dataset(tmp_path: Path, deposited: dict[str, str | None]):
     """{accession: created date, or None for no usable date} -> (calls path, retrieved dir).
 
