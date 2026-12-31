@@ -24,7 +24,12 @@ belongs under a "Sources" heading, which it skips. A silent run means every figu
 entry appears somewhere in the outputs. It does not show that the figure is the right one
 for its sentence, so a figure copied from the wrong row or subset passes, and the reviewer
 still reads each figure against its row. A bare four-digit integer in the range of years
-is read as a year, so a count that size is not looked up.
+is read as a year, so a count that size is not looked up. A decimal or percentage in
+brackets straight after a fraction (`52/56 (0.93)`, `52/56 (93%)`) is checked against that
+fraction and needs no output: it passes when it is the fraction's value rounded to the
+places the entry shows. The rounding is half up or half even, so an exact tie such as
+`1/8 (0.12)` or `(0.13)` passes either way. Truncation does not pass (`52/56 (0.92)` is
+reported). A wrong ratio is reported even when its value is printed elsewhere.
 
 **Where to start instead.** `../INDEX.md` indexes everything here, grouped by what you
 want rather than by date; `../RESUME-HERE.md` is where work actually stopped, newest
