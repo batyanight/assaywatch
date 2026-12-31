@@ -730,6 +730,53 @@ def test_precision_is_reported_beside_sensitivity():
     assert "declined to judge: 3 of 11" in out
 
 
+def _base_rate_line(out: str) -> str:
+    return next(ln for ln in out.splitlines() if "base rate" in ln and " of " in ln)
+
+
+def test_base_rate_is_printed_and_a_weak_precision_does_not_clear_it():
+    """Four rows: one `declining` call that was a real failure, one failure the tool
+    called stable, two working assays. Base rate is 2 of 4. Precision is 1/1, whose
+    Jeffreys interval starts at 15%, below 50%, so it does not clear."""
+    rows = [
+        ("fails", "drift", "declining", "agrees"),
+        ("fails", "coverage", "stable", "DISAGREES"),
+        ("works", "", "stable", "agrees"),
+        ("works", "", "stable", "agrees"),
+    ]
+    out = "\n".join(retro.precision_lines(rows))
+    line = _base_rate_line(out)
+    assert "2 of 4 = 50%" in line
+    assert line.endswith("does not clear it")
+    assert "estimated from the same rows" in out
+
+
+def test_base_rate_clears_when_the_lower_bound_is_above_it():
+    """Two real failures called declining, six working assays called stable. Base rate
+    is 2 of 8 = 25%. Precision is 2/2, whose Jeffreys lower bound is 33%."""
+    rows = [("fails", "drift", "declining", "agrees")] * 2 + [("works", "", "stable", "agrees")] * 6
+    line = _base_rate_line("\n".join(retro.precision_lines(rows)))
+    assert "2 of 8 = 25%" in line
+    assert line.endswith("clears it") and "does not" not in line
+
+
+def test_base_rate_equal_to_the_lower_bound_does_not_clear(monkeypatch):
+    """The target says the lower bound must EXCEED the base rate, so equal fails.
+    The interval is stubbed because a real one does not land on a round fraction."""
+    import assaywatch.interval as interval
+
+    rows = [
+        ("fails", "drift", "declining", "agrees"),
+        ("fails", "coverage", "stable", "DISAGREES"),
+        ("works", "", "stable", "agrees"),
+        ("works", "", "stable", "agrees"),
+    ]
+    monkeypatch.setattr(interval, "jeffreys_interval", lambda k, n: (0.5, 1.0))
+    assert _base_rate_line("\n".join(retro.precision_lines(rows))).endswith("does not clear it")
+    monkeypatch.setattr(interval, "jeffreys_interval", lambda k, n: (0.5000001, 1.0))
+    assert _base_rate_line("\n".join(retro.precision_lines(rows))).endswith("clears it")
+
+
 def test_nothing_reads_the_holdout_file_by_default():
     """A held-out set is spent the first time a threshold decision reads it, so
     the rule has to be written where the file is, not only in a doc.

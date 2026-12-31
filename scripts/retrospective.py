@@ -142,6 +142,35 @@ def precision_lines(rows: list[tuple[str, str, str, str]], intervals: str = "jef
     out.append(
         f"  declining calls that were documented failures (PPV): {frac(sum(r[0] == 'fails' for r in dec), len(dec))}"
     )
+    # The base rate: of the cases with a documented outcome (`fails` or `works`; `partial`
+    # is not a failure or a success), the share that were real failures. A `fails` case the
+    # tool declined to judge still counts, because the base rate describes the cases, not the
+    # tool. Precision is read against it: a flag right no more often than the base rate
+    # carries no information. `clears` needs the interval's lower bound strictly above it.
+    n_fails = sum(r[0] == "fails" for r in rows)
+    n_documented = n_fails + sum(r[0] == "works" for r in rows)
+    if n_documented:
+        base = f"{n_fails} of {n_documented} = {n_fails / n_documented:.0%}"
+    else:
+        base = "0 of 0"
+    if dec and n_documented:
+        if estimator == "jeffreys":
+            from assaywatch.interval import jeffreys_interval
+
+            lower = jeffreys_interval(sum(r[0] == "fails" for r in dec), len(dec))[0]
+        else:
+            lower = wilson_interval(sum(r[0] == "fails" for r in dec), len(dec))[0]
+        clears = lower > n_fails / n_documented
+    else:
+        clears = False
+    verdict = f"the precision interval above {'clears' if clears else 'does not clear'} it"
+    if not dec:
+        verdict = "there are no declining calls, so it does not clear it"
+    out.append(f"  base rate (documented cases that were failures): {base}; {verdict}")
+    out.append(
+        "    the base rate is itself estimated from the same rows and has its own uncertainty, "
+        "which this comparison ignores"
+    )
     fails = [r for r in rows if r[0] == "fails"]
     caught = [r for r in fails if r[3] == "agrees"]
     by_status = Counter(r[2] for r in caught)
