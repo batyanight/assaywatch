@@ -606,7 +606,8 @@ def main(argv: list[str] | None = None) -> int:
         if thin:
             print(
                 f"  {thin} print fewer than {MIN_PRINTED_FOR_ABSENT} oligos (a primer table that is an image, or text "
-                "whose tables were dropped); their oligos read `no-oligos`. A better copy named "
+                "whose tables were dropped); their oligos read `no-oligos`, except where a file has no text at "
+                "all and PMC supplies the text. A better copy named "
                 "<doi with / as _>.pdf competes for the DOI on what it yields."
             )
         print()

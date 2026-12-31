@@ -917,6 +917,22 @@ def test_a_thin_paper_citing_other_dois_is_counted_once(tmp_path, capsys):
     assert "1 print fewer than 2 oligos" in out, out
 
 
+def test_the_thin_notice_names_the_case_where_pmc_supplies_the_text(tmp_path, capsys):
+    # Since #82 a local copy with no text at all asks PMC, so "read `no-oligos`" is not true of every thin file.
+    papers = tmp_path / "papers"
+    papers.mkdir()
+    (papers / "10.1234_thin.1.txt").write_text(
+        "Methods only. See doi:10.5555/ref.one, doi:10.5555/ref.two and doi:10.5555/ref.three. " + POOR
+    )
+    reg, _ = _one_entry_registry(tmp_path)
+    vo.main(["--registry", str(reg), "--pdf-dir", str(papers)])
+    out = " ".join(capsys.readouterr().out.split())
+    assert (
+        "their oligos read `no-oligos`, except where a file has no text at all and PMC supplies the text."
+        in out
+    ), out
+
+
 def test_the_near_listing_is_in_numeric_order_and_keeps_the_whole_note():
     rows = [
         {"assay_id": "B", "oligo_name": "x", "verdict": "near:10", "note": "ten"},
