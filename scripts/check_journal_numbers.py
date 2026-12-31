@@ -38,6 +38,15 @@ precision is not otherwise loosened (`0.93` is not satisfied by `0.9286`). `93%`
 satisfied by `93%`, `93` or `0.93`, and an entry `0.5` by an output `50%`. A plain number
 is also satisfied by either part of a fraction an output prints (`56` by `52/56`).
 
+A RATIO AFTER A FRACTION. A decimal or percentage in brackets straight after a fraction
+(`52/56 (0.93)`, `52 of 56 (93%)`) is not looked up in the outputs. It is checked against
+the fraction: it passes when it is the fraction's value rounded to the places it shows
+(a percentage is rounded as a percentage). Half up and half even both count, so an exact
+tie (`1/8` as `0.12` or `0.13`) passes; truncation does not (`52/56 (0.92)` is reported),
+nor does a zero denominator. The check needs no output file. A bracket that holds more than
+the ratio, or text between the fraction and the bracket, is no pair: the number is looked
+up as before. The fraction itself is still looked up.
+
 THE LIMIT. A silent run means every figure in the entry appears somewhere in the outputs.
 It does not show that the figure is the right one for its sentence: a figure copied from
 the wrong row or subset passes if that value is printed anywhere else. A reviewer still
@@ -49,7 +58,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 _NUM = r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
@@ -102,6 +111,45 @@ def _kind_and_keys(token: str) -> tuple[str, list[str]]:
 
 def _tokens(text: str) -> list[str]:
     return [m.group(0) for m in _TOKEN.finditer(text)]
+
+
+_RATIO_AFTER = re.compile(rf"\s*\(({_NUM}%?)\)")
+
+
+def _lookups(text: str) -> list[tuple[str, str | None]]:
+    """Each token of a (blanked) line, with the fraction it is bracketed after, if any.
+
+    `52/56 (0.93)`: the `0.93` comes back paired with `52/56`. Anything else (text between
+    the two, more than the ratio in the bracket) is not a pair.
+    """
+    found: list[tuple[str, str | None]] = []
+    pair_at, fraction = -1, None
+    for m in _TOKEN.finditer(text):
+        tok = m.group(0)
+        found.append((tok, fraction if m.start() == pair_at else None))
+        fraction = None
+        if _kind_and_keys(tok)[0] == "fraction":
+            after = _RATIO_AFTER.match(text, m.end())
+            if after:
+                pair_at, fraction = after.start(1), tok
+    return found
+
+
+def _ratio_fits(ratio: str, fraction: str) -> bool:
+    """True when `ratio` is the fraction's value rounded to the ratio's own decimals.
+
+    A percentage is rounded as a percentage (`93%` is 92.857 to 0 places). A tie (`1/8` is
+    0.125 exactly) passes at either neighbour, so half-up and half-even reports both pass;
+    anything else, truncation included, does not.
+    """
+    a, b = (Decimal(_canon(p)) for p in re.split(r"/| of ", fraction))
+    if b == 0:
+        return False
+    pct = ratio.endswith("%")
+    shown = Decimal(ratio.rstrip("%").replace(",", ""))
+    true = a / b * (100 if pct else 1)
+    step = Decimal(1).scaleb(shown.as_tuple().exponent)
+    return any(true.quantize(step, rounding=r) == shown for r in (ROUND_HALF_UP, ROUND_HALF_EVEN))
 
 
 def _printed(text: str) -> set[str]:
@@ -157,7 +205,7 @@ def _looked_up(entry_text: str):
             is_command = _DOLLAR.match(line) or continued
             continued = bool(is_command) and line.rstrip().endswith("\\")
             if sources_level is None and not fence_is_command and not is_command:
-                yield from ((n, line, t) for t in _tokens(_blank(line)))
+                yield from ((n, line, t, f) for t, f in _lookups(_blank(line)))
             continue
         if not line.strip():
             skip_block = False
@@ -182,7 +230,7 @@ def _looked_up(entry_text: str):
             text = _LEADING_NUMBER.sub("", line + " ") if re.match(r"^\s*\d+[.)]\s", line) else line
         if sources_level is not None:
             continue
-        yield from ((n, line, t) for t in _tokens(_blank(text)))
+        yield from ((n, line, t, f) for t, f in _lookups(_blank(text)))
 
 
 def _read(path: Path) -> str:
@@ -205,9 +253,12 @@ def main(argv: list[str] | None = None) -> int:
         printed |= _printed(_read(path))
 
     missing = 0
-    for n, line, token in _looked_up(_read(args.entry)):
-        _, keys = _kind_and_keys(token)
-        if not printed.intersection(keys):
+    for n, line, token, fraction in _looked_up(_read(args.entry)):
+        if fraction is not None:  # a ratio in brackets: the fraction decides, no output needed
+            ok = _ratio_fits(token, fraction)
+        else:
+            ok = bool(printed.intersection(_kind_and_keys(token)[1]))
+        if not ok:
             print(f"{n}\t{token}\t{line.strip()}")
             missing += 1
     return 1 if missing else 0
