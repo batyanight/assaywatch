@@ -1019,8 +1019,8 @@ p = 0.019 -> 0.071). **S4/M1 shipped** 2026-10-27.
   the canonical history. Supersedes the launchd restore in the next item once done.
   The script launches with no `run_date`, so since 2026-11-17 it stops when the previous
   run has no `report.html`; decide whether the timer passes `new_run=1` or stops and says so.
-- [ ] **`asm` archives carry no taxid, and the guard that should say so is masked** (found
-  2026-11-17). The assembly writer's metadata header has no `taxid` column, and the backfill
+- [x] **`asm` archives carry no taxid, and the guard that should say so is masked** (found
+  2026-11-17, closed 2026-12-31 with #30). The assembly writer's metadata header has no `taxid` column, and the backfill
   sidecar (2026-10-18) holds no `GCA_` accession, so no `asm` record has ever had a taxid
   through `read_taxid_backfill`. Its guard fired only when the sidecar was missing (now it also fails when the sidecar lacks an
   archive's accessions, #30 item 3; writer fixed in #33), which is
@@ -1030,8 +1030,10 @@ p = 0.019 -> 0.071). **S4/M1 shipped** 2026-10-27.
   missing taxids moved E. coli malB from `low coverage` to a published `declining` on
   2026-11-10, moved no scope, and regrouped lineages in 8 of the 13 `asm` assays. The
   `low coverage` reading with the taxids rests on strain-level taxids staying apart from their
-  species. Still open: malB's status and how strain-level taxids are grouped (maintainer), and
-  the #40 review point that the guard counts coverage from the sidecar only. The Air's history becoming canonical (item above) depends on this. Ticket #30.
+  species. The diagnosis merged in #74 and the guard change in #40. Whether strain-level taxids
+  count with their species, and the #40 review point that the guard counts coverage from the
+  sidecar only, moved to #76, which needs a sizing run and a spec before any code. The Air's
+  history becoming canonical (item above) depends on that answer.
 - [x] **The split run's launch mistakes of 2026-11-17 are guarded** (retro items 1 to 4, done
   2026-11-17, `docs/journal/2026-11-17-retro-fixes.md`). A launch that would pin a new run
   date while the latest earlier run folder has no `report.html` stops unless given
