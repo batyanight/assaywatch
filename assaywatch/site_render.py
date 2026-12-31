@@ -468,7 +468,7 @@ def assay_page(page: dict[str, Any], run_date: str, composition: dict[str, Any] 
     out.append(_denominator_block(a))
     # At the foot: the composition panel is the heaviest figure on the page and a reader
     # who wants the verdict and the oligos should not have to scroll past it.
-    out += _composition_block(composition)
+    out += _composition_block(composition, design_year_known=a["design_year"] is not None)
     # Near the foot and in small type: the protocol's own verdict is the page;
     # the rounds are a drill-down for a reader asking which one costs it.
     out += _rounds_block(a)
@@ -692,7 +692,7 @@ def _mixed_largest_group(names: list[str], ids: list[int], totals: list[int]) ->
     return largest if re.search(r"\d%( \d+)?$", largest) else None
 
 
-def _composition_block(comp: dict[str, Any] | None) -> list[str]:
+def _composition_block(comp: dict[str, Any] | None, *, design_year_known: bool = True) -> list[str]:
     """The lineage mix under the detection chart, and what it did to that chart.
 
     Report-only, like everything from the composition stage: no status on this page comes
@@ -727,6 +727,10 @@ def _composition_block(comp: dict[str, Any] | None) -> list[str]:
     lines += [site_svg.composition_panel(comp, {}), ""]
     # `.get`: an older composition.json has no spikes, and most assays have none.
     lines += [f"{text}\n" for s in comp.get("spikes") or [] if (text := _spike_sentences(s))]
+    # `new_since_design` is False for every group when the entry has no design year (composition.py),
+    # so an unmarked table would read as "none are new". Say it is unknown.
+    if not design_year_known:
+        lines += ["New since design cannot be told for this entry, because its design year is not known.\n"]
     lines += [
         "| Lineage | Records | Share | New since design | Species | Also in the titles |",
         "|---|---|---|---|---|---|",
