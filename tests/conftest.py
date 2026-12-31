@@ -22,6 +22,7 @@ FAST_FILES = frozenset(
         "flag_rule",
         "gapped",
         "iupac",
+        "knight_confusion",
         "lineage",
         "locus_identity",
         "loci",
