@@ -33,6 +33,7 @@ FAST_FILES = frozenset(
         "profile_slurm_air",
         "refseq_twins",
         "registry",
+        "retrospective",
         "scope_check",
         "sitedrift",
         "title_filter",

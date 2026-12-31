@@ -56,7 +56,7 @@ word for a concept.
 
 **pending entry**{: #term-pending-entry } — an [assay](#term-assay) YAML waiting for a verified DOI; it sits in `pending/`, is never screened, and is checked with `python -m assaywatch.validate pending --pending` (`CLAUDE.md`).
 
-**literature_mined**{: #term-literature-mined } — open [review flag](#term-review-flag) on a draft entry written by `assaywatch import-tier` from a LitWatch tier export: a script read the oligos and size from a paper's text and a person has not yet checked them against its table (`review.py`, `import_tier.py`).
+**literature_mined**{: #term-literature-mined } — open [review flag](#term-review-flag) on a draft entry written by `assaywatch import-tier` from a LitWatch tier export: a script read the oligos and size from a paper's text and a person has not yet checked them against its table. Open, so it keeps the entry out of `registry/`, but it does not withhold a status: an unreviewed-tier report scores the entry and labels its row (`report._SCORED_THOUGH_OPEN`; Batya, 2026-12-28, #41) (`review.py`, `import_tier.py`).
 
 **review flag (needs_review)**{: #term-review-flag } — a controlled-vocabulary tag on an entry that can be filtered on, e.g. `oligos_read_from_figure`, `not_screenable`, `thin_evidence`; the specifics of one case go in prose, not the [flag](#term-flag) (`review.py`).
 
@@ -116,7 +116,7 @@ word for a concept.
 
 **degeneracy**{: #term-degeneracy } — the pool size of a degenerate [oligo](#term-oligo) (product of its ambiguity-code multiplicities); reported with `tiers` negligible, moderate, high, never penalized (`degeneracy.py`, `config.yaml degeneracy:`).
 
-**report tier**{: #term-report-tier } — `tier: registry | unreviewed` in `config.yaml`: which kind of registry a run screens. With `unreviewed`, the report title and every [assay](#term-assay) row read "Unreviewed: literature-mined, not checked by a curator" (`scripts/weekly_run.sh --tier`). Not the [degeneracy](#term-degeneracy) tier, which grades an [oligo](#term-oligo)'s pool size (`degeneracy.tiers`), and not [tier-2](#term-tier-2) validation.
+**report tier**{: #term-report-tier } — `tier: registry | unreviewed` in `config.yaml`: which kind of registry a run screens. With `unreviewed`, the title and every status in the report and the site-drift output, and the title of each figure, read "Unreviewed: literature-mined, not checked by a curator" (`scripts/weekly_run.sh --tier`). Not the [degeneracy](#term-degeneracy) tier, which grades an [oligo](#term-oligo)'s pool size (`degeneracy.tiers`), and not [tier-2](#term-tier-2) validation.
 
 **degenerate base**{: #term-degenerate-base } — an IUPAC ambiguity code written in an [oligo](#term-oligo), synthesised as a mixture; inosine is kept in `seq_as_written` (`iupac.py`, `schema.py`).
 
@@ -139,6 +139,8 @@ word for a concept.
 ## Drift and verdicts
 
 **drift**{: #term-drift } — a fall over time in the share of GenBank records for a taxon in which an [assay](#term-assay)'s oligos still match; not the same as loss of infections detected (`config.yaml` "WHAT DRIFT IS AND IS NOT").
+
+**base rate**{: #term-base-rate } — the share of a validation set's documented cases (`fails` plus `works`; `partial` cases are neither) that were real failures, counting `fails` cases the tool declined to judge. A `declining` [flag](#term-flag) carries information only if its precision interval's lower bound exceeds it (`scripts/retrospective.py`, `ROADMAP.md` decision 1).
 
 **baseline**{: #term-baseline } — the pooled earlier records an [assay](#term-assay)'s [recent window](#term-recent-window) is contrasted with (`drift.py`).
 
