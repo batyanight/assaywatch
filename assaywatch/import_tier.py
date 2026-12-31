@@ -7,8 +7,9 @@ optional columns, `reviewed_designed_here`, `earlier_doi`, `earlier_doi_trace` a
 `reviewed_designed_here` writes `citation.oligos_designed_here: false`; `yes`, `unclear` and
 blank leave it null; any other value refuses the file before a lookup or a write. The earlier
 DOIs are appended to the `literature_mined` note, labelled review, trace or hand file.
-`citation.doi` and `citation.design_year` stay the designer's. Each
-row whose designer paper has a DOI that Crossref confirms becomes a draft entry in
+`citation.doi` stays the designer's DOI. A `no` set also gets `citation.design_year: null`, because
+the designer's year is not the year the oligos were designed (Batya, 2026-12-31). Every other row
+keeps its year. Each row whose designer paper has a DOI that Crossref confirms becomes a draft entry in
 `--out` (default `local/tier/`, gitignored), flagged `literature_mined`, an open
 flag, so nothing mined can go live until a person has read the paper's own table.
 
@@ -162,6 +163,8 @@ def _check_calls(rows: list[dict[str, str]], src: Path) -> None:
 
 def _entry(row: dict[str, str], cit: papers.Citation, doi: str) -> dict:
     year = int(row["designer_year"] or 0) or cit.year
+    if _cell(row, "reviewed_designed_here").lower() == "no":
+        year = None  # the designer paper printed these oligos but did not design them (#67)
     author = cit.first_author
     reference = f"{author} et al. {cit.year}. {cit.title}. {cit.journal}".strip()
     probe = row["probe"].strip()

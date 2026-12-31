@@ -384,9 +384,9 @@ def test_required_is_unchanged():
 
 
 @pytest.mark.parametrize("call", ["no", "yes", "unclear", ""])
-def test_citation_doi_and_design_year_are_the_designers_in_every_case(tmp_path, call):
+def test_citation_doi_is_the_designers_in_every_case(tmp_path, call):
     doc = run_one(tmp_path, [*GOOD, call, REV, TRC, "both"])
-    assert doc["citation"]["doi"] == "10.9999/good.1" and doc["citation"]["design_year"] == 2015
+    assert doc["citation"]["doi"] == "10.9999/good.1"
 
 
 def test_a_no_row_with_earlier_dois_validates_and_loads(tmp_path):
@@ -438,3 +438,35 @@ def test_an_unknown_call_in_a_row_that_is_skipped_anyway_does_not_refuse_the_fil
     src = tsv_earlier(tmp_path, [[*GOOD, "", "", "", ""], incomplete, no_doi])
     counts = import_tier.import_tier(src, tmp_path / "t", email="x@example.org", get=Crossref())
     assert (counts.written, counts.incomplete, counts.no_doi) == (1, 1, 1)
+
+
+# --- design year of a `no` set (#67, decided 2026-12-31: null) ---------------------------------
+
+
+@pytest.mark.parametrize("call", ["no", "No", " NO "])
+def test_a_no_call_writes_a_null_design_year_and_keeps_the_designers_doi(tmp_path, call):
+    doc = run_one(tmp_path, [*GOOD, call, REV, "", "review"])
+    assert doc["citation"]["design_year"] is None
+    assert doc["citation"]["doi"] == "10.9999/good.1"
+
+
+@pytest.mark.parametrize("call", ["yes", "unclear", ""])
+def test_any_other_call_keeps_the_design_year(tmp_path, call):
+    doc = run_one(tmp_path, [*GOOD, call, REV, TRC, "both"])
+    assert doc["citation"]["design_year"] == 2015
+
+
+def test_a_no_draft_loads_and_lists_the_design_year_as_missing_for_promotion(tmp_path):
+    out = tmp_path / "tier"
+    import_tier.import_tier(
+        tsv_earlier(tmp_path, [[*GOOD, "no", REV, "", "review"]]), out, email="x@example.org", get=Crossref()
+    )
+    assay = registry.load_one(next(out.glob("*.yaml")))
+    assert assay.status.value == "draft"
+    assert "citation.design_year" in assay.missing_for_active
+
+
+def test_a_no_row_is_written_and_counted_like_any_other(tmp_path):
+    src = tsv_earlier(tmp_path, [[*GOOD, "no", "", "", ""], [*BAD, "no", "", "", ""]])
+    counts = import_tier.import_tier(src, tmp_path / "t", email="x@example.org", get=Crossref())
+    assert (counts.written, counts.unconfirmed) == (1, 1)
