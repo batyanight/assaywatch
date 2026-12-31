@@ -41,7 +41,7 @@ import gzip
 import re
 import sys
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Any, TypeVar
@@ -537,6 +537,10 @@ def status_as_of(
     Loads the evidence each call, so it is right for one question. Anything
     asking several should call `load_evidence` once and `status_from_evidence`
     per question, which is what `--cases` does.
+
+    It applies no rename map: rows under a pre-rename id do not meet the registry's
+    chemistry, scope or exclusivity entries for the id they were renamed to. `main`
+    bridges those maps itself before scoring.
     """
     return status_from_evidence(
         load_evidence(calls_path, retrieved, cfg, query_taxids, registry),
@@ -615,7 +619,7 @@ def _bridge_renamed(
 ) -> dict[str, _V] | None:
     """`keyed` with each pre-rename id also given the entry of the id it was renamed to.
 
-    The maps built from the registry (chemistry, scope, exclusion, query taxid) are keyed
+    The maps built from the registry (chemistry, scope, exclusivity, query taxid) are keyed
     by current ids. A calls table from before a rename holds its rows under the old id,
     so without this a lookup by row id misses: on the 2026-10-31 calls the rule that a
     `reduced` probe call is not a detection was skipped for an assay whose case had been
@@ -624,7 +628,7 @@ def _bridge_renamed(
     Forward only, old id to new, following a chain of renames to the first id that is a
     current registry id. An old id that is itself a current id (`current`, the registry's
     ids) keeps whatever the registry says about it, including nothing: a scope or
-    exclusion map has no key for an assay that declares none, and that absence is the
+    exclusivity map has no key for an assay that declares none, and that absence is the
     assay's own entry, not a gap to fill. With no rename rows `keyed` is returned as is.
     """
     if not keyed or not renamed:
@@ -690,25 +694,24 @@ def main(argv: list[str] | None = None) -> int:
     calls = args.calls or newest_run(ROOT / "results")
     if args.calls is None:
         print(f"scoring {calls.parent.name}/{calls.name}", file=sys.stderr)
-    from assaywatch import registry as registry_mod
-
     cfg = load_config(args.config)
     registry = args.registry if args.registry.is_dir() else None
     scope_map, exclude_map = _build_scope_map(registry) if registry else (None, None)
     query_taxids = _query_taxids(registry) if registry else None
-    # A calls table from before a rename holds rows under the old id, and every map above
-    # is keyed by the current one. Bridged here, where the rename map is known, so the
-    # rules those maps carry reach the old-id rows.
+    # A calls table from before a rename holds rows under the old id, and every map built
+    # from the registry (these three, and the chemistry map `load_evidence` builds) is keyed
+    # by the current one. Bridged here, where the rename map is known, so the rules those
+    # maps carry reach the old-id rows. `current` is every registry id: `_query_taxids` keys
+    # each entry, whether or not it declares a taxid.
     renamed, removed = rename_map(args.renames)
-    current = {p.stem for p in registry_mod.files(registry)} if registry else set()
+    current = set(query_taxids or {})
     scope_map = _bridge_renamed(scope_map, renamed, current)
     exclude_map = _bridge_renamed(exclude_map, renamed, current)
     query_taxids = _bridge_renamed(query_taxids, renamed, current)
 
     def evidence_for_calls() -> Evidence:
         evidence = load_evidence(calls, args.retrieved, cfg, query_taxids, registry)
-        evidence.chemistry = _bridge_renamed(evidence.chemistry, renamed, current)
-        return evidence
+        return replace(evidence, chemistry=_bridge_renamed(evidence.chemistry, renamed, current))
 
     if not args.cases:
         if not args.as_of:

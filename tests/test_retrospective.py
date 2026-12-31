@@ -268,7 +268,7 @@ def test_resolve_assay_id_prefers_an_exact_hit_over_an_alias():
 class TestRegistryMapsReachRowsUnderAPreRenameId:
     """A calls table from before a rename holds its rows under the OLD id, and the registry
     is keyed by the NEW one. The case id was already bridged through the rename map; the
-    maps built from the registry (chemistry, scope and exclusion, query taxid) were not, so
+    maps built from the registry (chemistry, scope and exclusivity, query taxid) were not, so
     a `reduced` probe call on the old-id rows counted as a detection. Ids here are invented.
     """
 
@@ -276,9 +276,9 @@ class TestRegistryMapsReachRowsUnderAPreRenameId:
     AS_OF = "2023-01-01"
 
     def _dataset(self, tmp_path: Path, recent_call: str, recent_taxid: int, rows_under: str | None = None):
-        """Rows under `rows_under` (the old id by default): 15 records a year from 2012 to
-        2018 all detected, then 15 a year in 2021 and 2022 of which 10 carry `recent_call`
-        on taxid `recent_taxid` and 5 are detected on taxid 100."""
+        """Rows under `rows_under` (the old id by default): 15 records in each of 2012, 2014,
+        2016 and 2018, all detected on taxid 100, then 15 in each of 2021 and 2022, of which
+        10 a year carry `recent_call` on taxid `recent_taxid` and 5 are detected on taxid 100."""
         aid = rows_under or self.OLD
         retrieved = tmp_path / "retrieved"
         (retrieved / "100" / "all").mkdir(parents=True)
@@ -348,7 +348,7 @@ class TestRegistryMapsReachRowsUnderAPreRenameId:
         assert retro.main(argv) == 0
         out = capsys.readouterr().out
         line = next(ln for ln in out.splitlines() if ln.rstrip().endswith(assay))
-        return line[:18].strip()
+        return line.split()[0]
 
     def test_the_probe_rule_reaches_rows_under_the_old_id(self, tmp_path, capsys):
         calls, retrieved, cfg_path = self._dataset(tmp_path, "reduced", 100)
@@ -376,8 +376,9 @@ class TestRegistryMapsReachRowsUnderAPreRenameId:
         assert "declining" in row and row.rstrip().endswith("agrees"), row
 
     @pytest.mark.parametrize("target", [{"scope_taxids": [100]}, {"exclusivity_taxids": [999]}])
-    def test_scope_and_exclusion_reach_rows_under_the_old_id(self, tmp_path, capsys, target):
-        # The 20 failing recent records are taxid 999: out of scope, or a claimed exclusion.
+    def test_scope_and_exclusivity_reach_rows_under_the_old_id(self, tmp_path, capsys, target):
+        # The 20 failing recent records are taxid 999: out of scope, or a taxon the paper claims
+        # the assay does not amplify (`exclusivity_taxids`).
         calls, retrieved, cfg_path = self._dataset(tmp_path, "fail", 999)
         self._entry(tmp_path, self.NEW, chemistry="conventional", **target)
         renames = self._renames(tmp_path, f"{self.OLD}\tRENAME\t{self.NEW}\tinvented")
@@ -404,18 +405,30 @@ class TestRegistryMapsReachRowsUnderAPreRenameId:
         assert seen["query_taxids"][self.OLD] == 100
         assert seen["query_taxids"][self.NEW] == 100
 
-    def test_an_old_id_that_is_also_a_current_id_keeps_its_own_entry(self, tmp_path, capsys):
+    @pytest.mark.parametrize(
+        ("recent_call", "recent_taxid", "own_answer"),
+        [
+            # Borrowing the probe rule would make the 20 `reduced` calls misses: `declining`.
+            ("reduced", 100, "stable"),
+            # Borrowing the exclusivity taxa would drop the 20 failing records: `stable`.
+            ("fail", 999, "declining"),
+        ],
+    )
+    def test_an_old_id_that_is_also_a_current_id_keeps_its_own_entry(
+        self, tmp_path, capsys, recent_call, recent_taxid, own_answer
+    ):
         """Reused id: the current assay of that name is not the renamed one, so its own
-        chemistry stands (not a probe: `reduced` counts) and it gains no exclusion it does
-        not declare, even though the map has no scope or exclusion key for it."""
-        calls, retrieved, cfg_path = self._dataset(tmp_path, "reduced", 999)
+        chemistry stands (not a probe: `reduced` counts) and it gains no exclusivity taxa it
+        does not declare, even though the map has no exclusivity key for it. Each case moves
+        the verdict if that one entry is borrowed."""
+        calls, retrieved, cfg_path = self._dataset(tmp_path, recent_call, recent_taxid)
         self._entry(tmp_path, self.NEW, exclusivity_taxids=[999])
         self._entry(tmp_path, self.OLD, chemistry="conventional")
         renames = self._renames(tmp_path, f"{self.OLD}\tRENAME\t{self.NEW}\tinvented")
         status = self._as_of_status(
             capsys, calls, retrieved, cfg_path, tmp_path / "registry", renames, self.OLD
         )
-        assert status == "stable"  # neither the probe rule nor the exclusion was borrowed
+        assert status == own_answer
 
     @pytest.mark.parametrize("rows_under", ["old", "new"])
     @pytest.mark.parametrize("renames_file", ["missing", "header only"])
@@ -435,7 +448,7 @@ class TestRegistryMapsReachRowsUnderAPreRenameId:
         # Rows under the new id meet the probe rule directly; under an unbridged old id they do not.
         assert status == ("declining" if rows_under == "new" else "stable")
 
-    def test_chains_two_olds_to_one_new_cycles_and_removals(self, tmp_path):
+    def test_the_bridge_follows_chains_and_ignores_cycles_and_removals(self, tmp_path):
         renames = self._renames(
             tmp_path,
             "A\tRENAME\tB\tx",
