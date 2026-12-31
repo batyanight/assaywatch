@@ -9,7 +9,9 @@ none is from the paper.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import sys
 from pathlib import Path
 
@@ -302,3 +304,51 @@ def test_shared_mismatches_are_the_positions_every_row_carries():
     rows = [{"fwd_mm_from_3prime": "22,21,20"}, {"fwd_mm_from_3prime": "22,21,20,9"}]
     assert kc._shared_mismatches(rows, "fwd_mm_from_3prime") == (22, 21, 20)
     assert kc._shared_mismatches([{"fwd_mm_from_3prime": ""}], "fwd_mm_from_3prime") == ()
+
+
+# --- the real entry against the script's own output (#62) ----------------------------
+
+ENTRY = ROOT / "docs" / "journal" / "2026-12-30-knight-2025-confusion-table.md"
+SUPPLEMENT = ROOT / "local" / "knight2025-supplement"
+
+
+@pytest.fixture(scope="module")
+def knight_outputs(tmp_path_factory):
+    """Run the script on the paper's two files (kept out of git); return its stdout and summary."""
+    if not (SUPPLEMENT.is_dir() and any(SUPPLEMENT.glob("*.xlsx"))):
+        pytest.skip("Knight 2025 supplementary files are not in local/knight2025-supplement")
+    out = tmp_path_factory.mktemp("knight-out")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+        assert kc.main([str(SUPPLEMENT), "--out", str(out)]) in (0, None)
+    stdout = out / "stdout.txt"
+    stdout.write_text(buf.getvalue())
+    return [stdout, out / "summary.md"]
+
+
+def _check(entry: Path, outputs: list[Path]) -> list[str]:
+    """What scripts/check_journal_numbers.py prints for this entry and these outputs."""
+    spec = importlib.util.spec_from_file_location(
+        "check_journal_numbers", ROOT / "scripts" / "check_journal_numbers.py"
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        mod.main([str(entry), *map(str, outputs)])
+    return [ln for ln in buf.getvalue().splitlines() if ln]
+
+
+def test_the_real_entry_has_no_number_its_script_does_not_print(knight_outputs):
+    assert _check(ENTRY, knight_outputs) == []
+
+
+def test_a_figure_changed_in_a_copy_of_the_real_entry_is_reported(knight_outputs, tmp_path):
+    text = ENTRY.read_text()
+    assert "(17 of 18)" in text
+    copy = tmp_path / "entry.md"
+    copy.write_text(text.replace("(17 of 18)", "(16 of 18)", 1))
+    printed = _check(copy, knight_outputs)
+    assert len(printed) == 1
+    assert printed[0].split("\t")[1] == "16 of 18"

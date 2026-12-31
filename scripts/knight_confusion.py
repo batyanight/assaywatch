@@ -45,6 +45,7 @@ import argparse
 import csv
 import hashlib
 import itertools
+import math
 import re
 import statistics
 import sys
@@ -903,6 +904,7 @@ def main(argv: list[str] | None = None) -> int:
     def no_amp_top(r: dict) -> float:
         return float("inf") if r["penalty"] is None else r["penalty"]
 
+    rho_pvalues: list[float] = []
     say("## Ct change against total penalty")
     say("Bands are reporting bins for this table, with no scoring meaning.")
     say()
@@ -934,6 +936,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         for name, pen, keep in variants:
             rh, p, k, left = rho(rows, pen, keep)
+            rho_pvalues.append(p)
             say(
                 f"- Spearman rho, total penalty against largest Ct change, {name}: {rh:.3f} (n = {k}, {left} left out, p = {p:.2g})"
             )
@@ -947,6 +950,39 @@ def main(argv: list[str] | None = None) -> int:
             f"of which changed: {sum(r['changed'] for r in probe_del_zero)}"
         )
         say()
+
+    # ---- Figures the journal entry quotes in words rather than as table cells ----
+    say("## Figures the journal entry quotes")
+    sub_fail = [r for r in main_set if r["call"] == "fail"]
+    say(
+        f"- Substitution-only templates called fail that are changed: "
+        f"{sum(r['changed'] for r in sub_fail)} of {len(sub_fail)}"
+    )
+    probe_dels = [r for r in del_set if _deletion_kind(r)[0] == "probe"]
+    probe_zero = [
+        r
+        for r in probe_dels
+        if _deletion_kind(r) == ("probe", "no probe site") and r["call"] == "fail" and r["penalty"] == 0
+    ]
+    say(
+        f"- Probe-site deletions called fail at penalty 0.0 (no probe site): {len(probe_zero)} of {len(probe_dels)}"
+    )
+    primer_dels = [r for r in del_set if _deletion_kind(r)[0] == "primer"]
+    primer_shifted = [r for r in primer_dels if _deletion_kind(r)[1] == "found shifted"]
+    primer_lost = [r for r in primer_dels if r["call"] == "no_amplicon"]
+    say(
+        f"- Primer-site deletions found shifted and scored as mismatches: {len(primer_shifted)} of {len(primer_dels)}"
+    )
+    say(f"- Primer-site deletions called no_amplicon: {len(primer_lost)} of {len(primer_dels)}")
+    amp_cfg = cfg["amplicon"]
+    say(
+        f"- Product-size window applied (config.yaml amplicon): {int(amp_cfg['min_bp']):,} to {int(amp_cfg['max_bp']):,} bp"
+    )
+    if rho_pvalues:
+        # The smallest power of ten above the largest p-value: every p-value is below it.
+        bound = math.floor(math.log10(max(rho_pvalues))) + 1
+        say(f"- Spearman p-values above ({len(rho_pvalues)} in all): all below 1e{bound}")
+    say()
 
     args.out.mkdir(parents=True, exist_ok=True)
     cols = list(dict.fromkeys(k for r in table for k in r))
