@@ -54,4 +54,7 @@ Open work is in `ROADMAP.md`, not here. The `asm` taxid item is ticked there. Th
   `python -m assaywatch.credentials` says whether it took without printing it, and `--check` asks
   NCBI. Without a key, E-utilities allow 3 requests a second, and 10 with one.
 - Every handoff section before 2026-12-31 was removed from this file on 2026-12-31 under the
-  one-section rule. Git keeps it: `git show a21b8a4:docs/RESUME-HERE.md`.
+  one-section rule. Git keeps it: `git show a21b8a4:docs/RESUME-HERE.md`. Two of its lists, both
+  from 2026-10, were not checked again and went with the rest: "Already known, do not re-litigate"
+  (curation questions already settled) and "Two things waiting on someone else". Read them in
+  that commit before reopening a curation question they may cover.
