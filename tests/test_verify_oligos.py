@@ -1044,3 +1044,68 @@ def test_a_modification_doi_needs_the_original_sequence():
         Oligo(seq="ACTYCTACGGGAGGCAGCAGTA", modification_doi="10.1038/ncomms9147")
     with pytest.raises(ValidationError):
         Oligo(seq="ACTCCTACGGGAGGCAGCAGTA", modified_from="ACTCCTACGGGAGGCAGCAGTA")
+
+
+# ---- an image-only local PDF falls through to PMC (#70) ---------------------------------
+
+IMAGE_PDF = "10.1128_aem.02897-13.pdf"
+
+
+def _image_pdf_run(tmp_path, monkeypatch, pmc_text):
+    """main() over one entry whose DOI-named local PDF has no text, with PMC stubbed."""
+    reg, d = _one_entry_registry(tmp_path)
+    papers = tmp_path / "papers"
+    papers.mkdir()
+    (papers / IMAGE_PDF).write_bytes(b"")
+    asked = []
+    monkeypatch.setattr(vo, "ncbi_interval", lambda: 0)
+    monkeypatch.setattr(vo, "pmcid_for", lambda doi, email: asked.append(doi) or "PMC42")
+    monkeypatch.setattr(vo, "paper_text", lambda pmcid: pmc_text)
+    out = tmp_path / "v.tsv"
+    rc = vo.main(["--registry", str(reg), "--pdf-dir", str(papers), "--tsv", str(out)])
+    rows = list(csv.DictReader(out.open(), delimiter="\t"))
+    return rc, rows, asked, d
+
+
+def _stored_forward():
+    src = ROOT / "registry" / "Pseudogymnoascus_destructans_ITS1_Shuey_2014.yaml"
+    return yaml.safe_load(src.read_text())["oligos"]["forward"]["seq"]
+
+
+def test_an_image_only_local_pdf_asks_pmc_for_the_text(tmp_path, monkeypatch):
+    rc, rows, asked, _ = _image_pdf_run(
+        tmp_path, monkeypatch, f"Methods. Forward primer 5'-{_stored_forward()}-3'."
+    )
+    assert rc == 0
+    assert asked == ["10.1128/aem.02897-13"]
+    fwd_row = next(r for r in rows if r["slot"] == "forward")
+    assert fwd_row["verdict"] == "exact", fwd_row
+    assert {r["checked_against"] for r in rows} == {"pmc:PMC42"}
+
+
+def test_pmc_text_for_an_image_only_local_pdf_says_the_local_copy_has_no_text(tmp_path, monkeypatch):
+    _, rows, _, _ = _image_pdf_run(
+        tmp_path, monkeypatch, f"Methods. Forward primer 5'-{_stored_forward()}-3'."
+    )
+    lead = f"local copy {IMAGE_PDF} has no text (an image); text from PMC. "
+    assert rows and all(r["note"].startswith(lead.rstrip()) for r in rows), [r["note"] for r in rows]
+    # the verdict's own note follows the sentence
+    assert any(r["note"].startswith(lead) and len(r["note"]) > len(lead) for r in rows)
+
+
+def test_when_pmc_has_nothing_an_image_only_local_pdf_reads_as_it_did(tmp_path, monkeypatch):
+    _, rows, asked, _ = _image_pdf_run(tmp_path, monkeypatch, None)
+    assert asked == ["10.1128/aem.02897-13"]
+    assert {r["verdict"] for r in rows} == {"no-oligos"}
+    assert {r["checked_against"] for r in rows} == {f"pdf:{IMAGE_PDF}"}
+    assert not any("text from PMC" in r["note"] for r in rows)
+
+
+def test_an_empty_named_file_still_beats_an_unnamed_file_that_prints_the_table(tmp_path):
+    """Decided in #68 and kept in #70: a filename is the DOI, so the named file wins even
+    when it is empty and the unnamed one prints the oligos."""
+    (tmp_path / "10.5555_mine.9.pdf").write_bytes(b"")
+    (tmp_path / "downloaded.txt").write_text("doi:10.5555/mine.9 " + RICH)
+    text, path = vo.index_papers(tmp_path)[0]["10.5555/mine.9"]
+    assert path.name == "10.5555_mine.9.pdf"
+    assert text == ""
