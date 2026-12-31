@@ -33,29 +33,29 @@ def _module():
 kc = _module()
 
 
-# --- parse_template -------------------------------------------------------------
+# --- _parse_template -------------------------------------------------------------
 
 
 def test_parse_splits_flanks_primers_and_probe_in_order():
-    t = kc.parse_template("GG[ACGT]TT(CCAA)T[GGCC]A")
+    t = kc._parse_template("GG[ACGT]TT(CCAA)T[GGCC]A")
     assert [s.role for s in t.sites] == ["primer", "probe", "primer"]
     assert [s.text for s in t.sites] == ["ACGT", "CCAA", "GGCC"]
 
 
 def test_parse_record_is_upper_case_with_deletions_removed():
-    t = kc.parse_template("GG[AcGT]TT(CC-A)T[GGCC]A")
+    t = kc._parse_template("GG[AcGT]TT(CC-A)T[GGCC]A")
     assert t.record == "GGACGTTTCCATGGCCA"
 
 
 def test_parse_marks_substitutions_by_position_within_the_site():
-    t = kc.parse_template("[AcGt]TT(CCAA)T[gGCC]")
+    t = kc._parse_template("[AcGt]TT(CCAA)T[gGCC]")
     assert t.sites[0].substitutions == (1, 3)
     assert t.sites[1].substitutions == ()
     assert t.sites[2].substitutions == (0,)
 
 
 def test_parse_marks_deletions_by_position_within_the_site():
-    t = kc.parse_template("[AC-T]TT(C--A)T[GGCC]")
+    t = kc._parse_template("[AC-T]TT(C--A)T[GGCC]")
     assert t.sites[0].deletions == (2,)
     assert t.sites[1].deletions == (1, 2)
     assert t.sites[2].deletions == ()
@@ -64,76 +64,76 @@ def test_parse_marks_deletions_by_position_within_the_site():
 def test_parse_ignores_case_outside_the_sites():
     # A lower-case letter in a flank is a substitution nobody scores; it must not
     # leak into a site and must still be upper-cased in the record.
-    t = kc.parse_template("ga[ACGT]t(CCAA)T[GGCC]")
+    t = kc._parse_template("ga[ACGT]t(CCAA)T[GGCC]")
     assert t.record == "GAACGTTCCAATGGCC"
     assert all(s.substitutions == () for s in t.sites)
 
 
 def test_parse_refuses_a_template_without_two_primers_and_a_probe():
     with pytest.raises(ValueError):
-        kc.parse_template("[ACGT]TTTT[GGCC]")
+        kc._parse_template("[ACGT]TTTT[GGCC]")
     with pytest.raises(ValueError):
-        kc.parse_template("[ACGT](CCAA")
+        kc._parse_template("[ACGT](CCAA")
 
 
-# --- read_oligos ----------------------------------------------------------------
+# --- _read_oligos ----------------------------------------------------------------
 
 
 def test_read_oligos_takes_each_site_base_from_any_template_showing_it_upper_case():
     # The first template hides position 1 of the forward site, the second shows it.
     a = "[AcGT]TT(CCAA)T[GGCC]"
     b = "[ACGt]TT(CCAA)T[GGCC]"
-    assert kc.read_oligos([a, b]) == ["ACGT", "CCAA", "GGCC"]
+    assert kc._read_oligos([a, b]) == ["ACGT", "CCAA", "GGCC"]
 
 
 def test_read_oligos_leaves_a_base_no_template_shows_as_unknown():
     a = "[AcGT]TT(CC-A)T[GGCC]"
-    assert kc.read_oligos([a]) == ["A?GT", "CC?A", "GGCC"]
+    assert kc._read_oligos([a]) == ["A?GT", "CC?A", "GGCC"]
 
 
 def test_read_oligos_leaves_a_base_the_templates_disagree_on_as_unknown():
     # Two upper-case readings of one oligo position contradict each other.
     a = "[ACGT]TT(CCAA)T[GGCC]"
     b = "[AGGT]TT(CCAA)T[GGCC]"
-    assert kc.read_oligos([a, b]) == ["A?GT", "CCAA", "GGCC"]
+    assert kc._read_oligos([a, b]) == ["A?GT", "CCAA", "GGCC"]
 
 
 def test_read_oligos_refuses_templates_whose_sites_differ_in_length():
     with pytest.raises(ValueError):
-        kc.read_oligos(["[ACGT]TT(CCAA)T[GGCC]", "[ACG]TT(CCAA)T[GGCC]"])
+        kc._read_oligos(["[ACGT]TT(CCAA)T[GGCC]", "[ACG]TT(CCAA)T[GGCC]"])
 
 
-# --- assay_oligos ---------------------------------------------------------------
+# --- _assay_oligos ---------------------------------------------------------------
 
 
 def test_assay_oligos_reverse_complements_the_second_primer_site():
-    fwd, rev, probe = kc.assay_oligos(["ACGT", "CCAA", "GGCA"])
+    fwd, rev, probe = kc._assay_oligos(["ACGT", "CCAA", "GGCA"])
     assert (fwd, rev, probe) == ("ACGT", "TGCC", "CCAA")
 
 
 def test_assay_oligos_keeps_unknown_positions_through_the_reverse_complement():
-    assert kc.assay_oligos(["ACGT", "CCAA", "G?CA"])[1] == "TG?C"
+    assert kc._assay_oligos(["ACGT", "CCAA", "G?CA"])[1] == "TG?C"
 
 
-# --- oligo_choices --------------------------------------------------------------
+# --- _oligo_choices --------------------------------------------------------------
 
 
 def test_oligo_choices_is_the_oligo_itself_when_nothing_is_unknown():
-    assert kc.oligo_choices("ACGT", "ACGT") == ["ACGT"]
+    assert kc._oligo_choices("ACGT", "ACGT") == ["ACGT"]
 
 
 def test_oligo_choices_never_puts_the_template_base_at_a_marked_substitution():
     # Template-sense site text `AcGT` with the oligo base unknown at position 1:
     # it is a substitution, so the oligo base is anything but C.
-    assert sorted(kc.oligo_choices("A?GT", "AcGT")) == ["AAGT", "AGGT", "ATGT"]
+    assert sorted(kc._oligo_choices("A?GT", "AcGT")) == ["AAGT", "AGGT", "ATGT"]
 
 
 def test_oligo_choices_tries_all_four_bases_under_a_deletion_or_a_conflict():
-    assert sorted(kc.oligo_choices("A?GT", "A-GT")) == ["AAGT", "ACGT", "AGGT", "ATGT"]
-    assert len(kc.oligo_choices("A?GT", "ACGT")) == 4
+    assert sorted(kc._oligo_choices("A?GT", "A-GT")) == ["AAGT", "ACGT", "AGGT", "ATGT"]
+    assert len(kc._oligo_choices("A?GT", "ACGT")) == 4
 
 
-# --- knight_counts --------------------------------------------------------------
+# --- _knight_counts --------------------------------------------------------------
 
 
 def _row(pct_mm, frac_del, length):
@@ -143,12 +143,12 @@ def _row(pct_mm, frac_del, length):
 def test_knight_counts_turns_fractions_into_counts_in_written_order():
     # P1 20 nt with 2 substitutions, P2 24 nt with 1, a 25 nt probe with 1 deletion.
     row = _row((0.1, 1 / 24, 0.0), (0.0, 0.0, 0.04), (20, 24, 25))
-    assert kc.knight_counts(row, first_is_p1=True) == ([2, 0, 1], [0, 1, 0])
+    assert kc._knight_counts(row, first_is_p1=True) == ([2, 0, 1], [0, 1, 0])
 
 
 def test_knight_counts_swaps_the_primers_when_p1_is_written_second():
     row = _row((0.1, 1 / 24, 0.0), (0.0, 0.0, 0.04), (20, 24, 25))
-    assert kc.knight_counts(row, first_is_p1=False) == ([1, 0, 2], [0, 1, 0])
+    assert kc._knight_counts(row, first_is_p1=False) == ([1, 0, 2], [0, 1, 0])
 
 
 # --- significantly_changed and reference_ct -------------------------------------
@@ -156,26 +156,26 @@ def test_knight_counts_swaps_the_primers_when_p1_is_written_second():
 
 def test_changed_needs_the_ct_rise_at_two_or_more_copy_numbers():
     ref = [30.0, 27.0, 24.0, 21.0]
-    assert not kc.significantly_changed([33.5, 27.0, 24.0, 21.0], ref)
-    assert kc.significantly_changed([33.5, 30.5, 24.0, 21.0], ref)
+    assert not kc._significantly_changed([33.5, 27.0, 24.0, 21.0], ref)
+    assert kc._significantly_changed([33.5, 30.5, 24.0, 21.0], ref)
 
 
 def test_changed_is_strictly_over_the_threshold():
     ref = [30.0, 27.0, 24.0, 21.0]
-    assert not kc.significantly_changed([33.0, 30.0, 24.0, 21.0], ref)
+    assert not kc._significantly_changed([33.0, 30.0, 24.0, 21.0], ref)
 
 
 def test_not_detected_counts_as_changed_and_a_blank_counts_as_neither():
     ref = [30.0, 27.0, 24.0, 21.0]
-    assert kc.significantly_changed(["ND", "ND", 24.0, 21.0], ref)
-    assert not kc.significantly_changed([None, "ND", 24.0, 21.0], ref)
+    assert kc._significantly_changed(["ND", "ND", 24.0, 21.0], ref)
+    assert not kc._significantly_changed([None, "ND", 24.0, 21.0], ref)
 
 
 def test_changed_takes_the_threshold_and_count_as_arguments():
     ref = [30.0, 27.0, 24.0, 21.0]
     ct = [31.5, 27.0, 24.0, 21.0]
-    assert kc.significantly_changed(ct, ref, threshold=1.0, min_changed=1)
-    assert not kc.significantly_changed(ct, ref, threshold=1.0, min_changed=2)
+    assert kc._significantly_changed(ct, ref, threshold=1.0, min_changed=1)
+    assert not kc._significantly_changed(ct, ref, threshold=1.0, min_changed=2)
 
 
 def test_reference_is_the_study_control_else_the_assay_mean():
@@ -183,16 +183,122 @@ def test_reference_is_the_study_control_else_the_assay_mean():
         ("S1", "A"): [[30.0, 27.0, 24.0, 21.0]],
         ("S2", "A"): [[32.0, 29.0, 26.0, 23.0]],
     }
-    assert kc.reference_ct("S1", "A", controls) == [30.0, 27.0, 24.0, 21.0]
-    assert kc.reference_ct("S9", "A", controls) == [31.0, 28.0, 25.0, 22.0]
+    assert kc._reference_ct("S1", "A", controls) == [30.0, 27.0, 24.0, 21.0]
+    assert kc._reference_ct("S9", "A", controls) == [31.0, 28.0, 25.0, 22.0]
 
 
 def test_reference_averages_a_study_with_two_controls():
     controls = {("S1", "A"): [[30.0, 27.0, 24.0, 21.0], [32.0, 29.0, 26.0, 23.0]]}
-    assert kc.reference_ct("S1", "A", controls) == [31.0, 28.0, 25.0, 22.0]
+    assert kc._reference_ct("S1", "A", controls) == [31.0, 28.0, 25.0, 22.0]
 
 
 def test_max_delta_ct_ignores_not_detected_and_blank_cells():
     ref = [30.0, 27.0, 24.0, 21.0]
-    assert kc.max_delta_ct(["ND", 29.0, 25.5, None], ref) == pytest.approx(2.0)
-    assert kc.max_delta_ct(["ND", "ND", None, None], ref) is None
+    assert kc._max_delta_ct(["ND", 29.0, 25.5, None], ref) == pytest.approx(2.0)
+    assert kc._max_delta_ct(["ND", "ND", None, None], ref) is None
+
+
+def test_reference_without_own_control_can_average_study_means_instead_of_rows():
+    # S1 ran two controls, S2 one. Over rows the mean is (30+32+36)/3; over
+    # study means it is (31+36)/2.
+    controls = {
+        ("S1", "A"): [[30.0], [32.0]],
+        ("S2", "A"): [[36.0]],
+    }
+    assert kc._reference_ct("S9", "A", controls) == [pytest.approx(98 / 3)]
+    assert kc._reference_ct("S9", "A", controls, fallback="studies") == [33.5]
+    # A study with its own control uses it under either fallback.
+    assert kc._reference_ct("S2", "A", controls, fallback="studies") == [36.0]
+
+
+def test_reference_always_the_assay_mean_ignores_the_own_study_control():
+    controls = {("S1", "A"): [[30.0]], ("S2", "A"): [[36.0]]}
+    assert kc._reference_ct("S1", "A", controls, own_study=False) == [33.0]
+
+
+# --- _unread_kinds --------------------------------------------------------------
+
+
+def test_unread_kinds_tells_a_hidden_base_from_two_contradicting_marks():
+    # Position 1 of the forward site: never upper case. Position 2: upper-case G in
+    # one template, lower-case g (a substitution of that same base) in the other.
+    a = "[AcGT]TT(CCAA)T[GGCC]"
+    b = "[AcgT]TT(CCAA)T[GGCC]"
+    assert kc._unread_kinds([a, b]) == {"never upper case": 1, "upper and lower case of one base": 1}
+
+
+def test_unread_kinds_counts_two_different_upper_case_bases():
+    assert kc._unread_kinds(["[ACGT]TT(CCAA)T[GGCC]", "[AGGT]TT(CCAA)T[GGCC]"]) == {"two upper-case bases": 1}
+
+
+# --- _self_substitutions --------------------------------------------------------
+
+
+def test_self_substitutions_finds_a_lower_case_mark_that_is_the_oligo_base():
+    # The oligo reads ACGT in the first site; this template marks position 2 as a
+    # substitution but writes the oligo's own G there, so the record keeps a match.
+    tpl = kc._parse_template("[ACgT]TT(CCAA)T[GGCC]")
+    assert kc._self_substitutions(["ACGT", "CCAA", "GGCC"], tpl) == [(0, 2)]
+
+
+def test_self_substitutions_ignores_real_substitutions_and_unread_bases():
+    tpl = kc._parse_template("[AcGT]TT(CCaA)T[GGCC]")
+    # The oligo has G where the template writes a substituted c: a real change.
+    assert kc._self_substitutions(["AGGT", "CC?A", "GGCC"], tpl) == []
+
+
+# --- _implied_split -------------------------------------------------------------
+
+
+def test_implied_split_finds_every_split_that_gives_both_fractions_exactly():
+    # 3/4 sensitivity and 5/6 specificity over 10 templates: 4 positives, 6 negatives.
+    assert kc._implied_split(3 / 4, 5 / 6, 10) == [(3, 4, 5, 6)]
+
+
+def test_implied_split_is_empty_when_no_split_fits():
+    assert kc._implied_split(1 / 3, 1 / 7, 5) == []
+
+
+# --- _binary_outcome ------------------------------------------------------------
+
+
+def test_binary_outcome_is_fixed_when_every_call_falls_on_one_side():
+    not_detected = {"reduced", "fail", "no_amplicon"}
+    assert kc._binary_outcome({"reduced", "fail"}, not_detected) is True
+    assert kc._binary_outcome({"detect"}, not_detected) is False
+
+
+def test_binary_outcome_is_none_when_the_calls_straddle_the_line():
+    assert kc._binary_outcome({"detect", "fail"}, {"reduced", "fail", "no_amplicon"}) is None
+
+
+# --- _penalised_oligos ----------------------------------------------------------
+
+
+def test_penalised_oligos_names_each_oligo_with_a_non_zero_penalty():
+    row = {"fwd_penalty": "1.5", "rev_penalty": "0", "probe_penalty": "2"}
+    assert kc._penalised_oligos(row) == "forward+probe"
+    assert kc._penalised_oligos({"fwd_penalty": "0", "rev_penalty": "0", "probe_penalty": ""}) == "none"
+
+
+# --- _deletion_kind -------------------------------------------------------------
+
+
+def test_deletion_kind_says_where_the_deletion_is_and_what_the_screen_did():
+    probe_lost = {"dels_fwd_probe_rev": "0,3,0", "call": "fail", "reason": "no probe site inside amplicon"}
+    probe_shifted = {"dels_fwd_probe_rev": "0,1,0", "call": "fail", "reason": ""}
+    primer_lost = {"dels_fwd_probe_rev": "3,0,0", "call": "no_amplicon", "reason": "no forward site"}
+    primer_shifted = {"dels_fwd_probe_rev": "0,0,2", "call": "reduced", "reason": ""}
+    assert kc._deletion_kind(probe_lost) == ("probe", "no probe site")
+    assert kc._deletion_kind(probe_shifted) == ("probe", "found shifted")
+    assert kc._deletion_kind(primer_lost) == ("primer", "no primer site")
+    assert kc._deletion_kind(primer_shifted) == ("primer", "found shifted")
+
+
+# --- _shared_mismatches ---------------------------------------------------------
+
+
+def test_shared_mismatches_are_the_positions_every_row_carries():
+    rows = [{"fwd_mm_from_3prime": "22,21,20"}, {"fwd_mm_from_3prime": "22,21,20,9"}]
+    assert kc._shared_mismatches(rows, "fwd_mm_from_3prime") == (22, 21, 20)
+    assert kc._shared_mismatches([{"fwd_mm_from_3prime": ""}], "fwd_mm_from_3prime") == ()
