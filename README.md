@@ -37,7 +37,7 @@ sit on each oligo, the per-lineage breakdown), plus
 **A status is worth reading, not quoting.** `declining` means "worth looking at", not
 "this assay has failed". The project measures how often it is right rather than
 asserting it. Against the 50-case development set on the 2026-10-31 run, **4 of 10
-`declining` calls were real documented failures** (95% CrI 15%–70%), catching **6 of 11**
+`declining` calls were real documented failures** (95% CrI 15%–70%), catching **7 of 11**
 documented failures with 4 false alarms in 32 working assays. All three held-out sets
 scored *worse*. Nineteen thresholds decide every verdict and all but one were set by eye.
 

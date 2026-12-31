@@ -107,7 +107,7 @@ None of this is hidden in code: every threshold is annotated in `config.yaml`
 with its justification or an admission that it has none, and the standing
 numbers are in
 [docs/journal/2026-10-04-pipeline-review.md](docs/journal/2026-10-04-pipeline-review.md).
-Against the 50-case development set, on the 2026-10-31 run, the tool catches **6 of 11**
+Against the 50-case development set, on the 2026-10-31 run, the tool catches **7 of 11**
 documented failures and **4 of its 10 `declining` calls** were real failures
 (95% CrI 15%-70%), with 4 false alarms in 32 working assays. Of the 11
 documented failures, 10 are coverage gaps and **one is drift**, and that one is
