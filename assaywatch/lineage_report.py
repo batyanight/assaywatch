@@ -69,6 +69,10 @@ def read_calls_with_taxid(calls_path: Path, metadata: dict, taxid_sidecar: dict)
     return dict(calls_by_assay)
 
 
+# Same sentence as site_render, which keeps its own private copy; a test holds them equal.
+_NO_DESIGN_YEAR_NOTE = "New since design cannot be told for this entry, because its design year is not known."
+
+
 def render_lineage_report(
     calls_by_assay: dict[str, list[dict]],
     taxa_cache: dict[int, str],
@@ -81,6 +85,7 @@ def render_lineage_report(
     max_year_blocks: int = 5,
     composition: Any | None = None,
     thin_of_best: float = Composition().coverage_thin_of_best,
+    design_years: dict[str, int | None] | None = None,
 ) -> str:
     """Render markdown report of per-lineage statistics.
 
@@ -105,6 +110,10 @@ def render_lineage_report(
     doing so (2026-10-27), and the influenza matrix assay read 6.5% in report.md and
     72-100% per subtype here, from the same calls. An assay absent from the map
     takes the default, which is what every primer-only assay uses.
+
+    ``design_years`` (assay_id -> `citation.design_year`) lets the sequence-cluster table say why
+    its "New since design" column is blank for an assay with no design year. An assay absent
+    from the map is treated as having one, so a call without it renders as before.
     """
     lines = [
         "# Per-Lineage Detection Analysis",
@@ -158,7 +167,11 @@ def render_lineage_report(
             )
         comp = getattr(composition, "assays", {}).get(assay_id) if composition else None
         if comp is not None:
-            lines += cluster_section(comp, thin_of_best=thin_of_best)
+            lines += cluster_section(
+                comp,
+                thin_of_best=thin_of_best,
+                design_year_known=(design_years or {}).get(assay_id, True) is not None,
+            )
 
     return "\n".join(lines)
 
@@ -256,7 +269,12 @@ def _coverage_lines(comp: Any, thin_of_best: float) -> list[str]:
     return [*out, ""]
 
 
-def cluster_section(comp: Any, *, thin_of_best: float = Composition().coverage_thin_of_best) -> list[str]:
+def cluster_section(
+    comp: Any,
+    *,
+    thin_of_best: float = Composition().coverage_thin_of_best,
+    design_year_known: bool = True,
+) -> list[str]:
     """One assay's sequence-cluster composition: the mix per deposit year, what the same
     mix would have read, and which lineages the mix is made of.
 
@@ -316,6 +334,8 @@ def cluster_section(comp: Any, *, thin_of_best: float = Composition().coverage_t
                 "",
             ]
     out += _coverage_lines(comp, thin_of_best)
+    if not design_year_known:
+        out += [_NO_DESIGN_YEAR_NOTE, ""]
     out += [
         "| Cluster | Records | Detected | First year | New since design | Also in the titles |",
         "|---|---|---|---|---|---|",
@@ -453,7 +473,9 @@ def main(argv: list[str] | None = None) -> int:
     # report.md describe one assay. Read from the registry the way report.py does.
     from assaywatch.validate import iter_files, load_assay
 
-    chemistry = {a.id: a.chemistry.value for a in map(load_assay, iter_files(args.registry))}
+    registry_assays = [load_assay(p) for p in iter_files(args.registry)]
+    chemistry = {a.id: a.chemistry.value for a in registry_assays}
+    design_years = {a.id: a.citation.design_year for a in registry_assays}
     not_reduced = reduced_not_detected_ids(chemistry, cfg)
     detected_by_assay = {a: DETECTED_CALLS_NO_REDUCED for a in not_reduced}
     print(
@@ -476,6 +498,7 @@ def main(argv: list[str] | None = None) -> int:
         thin_of_best=float(
             (cfg.get("composition") or {}).get("coverage_thin_of_best", Composition().coverage_thin_of_best)
         ),
+        design_years=design_years,
         composition=(
             read_summary(args.composition)
             if args.composition is not None and args.composition.exists()
