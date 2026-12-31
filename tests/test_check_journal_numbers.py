@@ -174,3 +174,28 @@ def test_several_output_files_are_pooled(tmp_path, capsys):
 def test_missing_file_is_an_error(tmp_path):
     with pytest.raises(SystemExit):
         _module().main([str(tmp_path / "nope.md"), str(tmp_path / "nope.txt")])
+
+
+def test_numbers_stuck_to_letters_are_names_not_numbers(tmp_path, capsys):
+    entry = "Assays P1, N2 and ORF1b, variant T28306C, commit b36601f, v1.5, x_2.\n"
+    assert _run(tmp_path, capsys, entry, "nothing\n") == (0, [])
+
+
+def test_output_under_a_dollar_command_is_looked_up(tmp_path, capsys):
+    entry = "```\n$ run --n 7 \\\n    --m 8\n9595\n```\n"
+    status, lines = _run(tmp_path, capsys, entry, "nothing\n")
+    assert status == 1
+    assert [ln.split("\t")[1] for ln in lines] == ["9595"]
+
+
+def test_a_fraction_whose_second_part_looks_like_a_year_is_one_unit(tmp_path, capsys):
+    ok = _run(tmp_path, capsys, "Found 12 of 2020 hits and 5/2016.\n", "12/2020\n5/2016\n")
+    assert ok == (0, [])
+    bad = _run(tmp_path, capsys, "Found 12 of 2020 hits.\n", "12\n2020\n")
+    assert bad[0] == 1
+    assert bad[1][0].split("\t")[1] == "12 of 2020"
+
+
+def test_documented_percent_and_year_rules(tmp_path, capsys):
+    # An output 50% satisfies an entry 0.5; a bare integer 1900-2099 is a year and is not looked up.
+    assert _run(tmp_path, capsys, "Rate 0.5 with 2016 samples.\n", "rate 50%\n") == (0, [])

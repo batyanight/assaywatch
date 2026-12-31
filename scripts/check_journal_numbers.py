@@ -19,21 +19,29 @@ NOT looked up on their own. A sign is ignored (`-3` is 3). A number stuck to a l
 underscore (`P1`, `N2`, `T28306C`, `b36601f`) is part of a name, not a number.
 
 WHAT IS NOT LOOKED UP, because it is not a result. Dates (`2026-12-30`) and bare years
-(1900 to 2099, four digits); issue and pull request numbers (`#36`, `PR 61`, `issue 37`);
-DOIs and URLs (and Markdown link targets); file names and paths (anything ending in a
-common extension); `SHA-256`; numbered-list markers and the number that starts a heading
-(`## 3. Method`); a code block that is a command (indented or fenced, whose first line
-starts with `$` or a command word such as `python`, or fenced as bash/sh/shell/console;
-a fenced block of anything else is output and is checked); and everything under a
-heading named "Sources" (numbers quoted from a paper go there) down to the next heading
-of the same or a higher level.
+(1900 to 2099, four digits, so a count such as "2016 samples" is not looked up; the
+second part of a fraction is never a year: `12 of 2020` is looked up as one unit);
+issue and pull request numbers (`#36`, `PR 61`, `issue 37`); DOIs and URLs (and Markdown
+link targets); file names and paths (anything ending in a common extension); `SHA-256`;
+numbered-list markers and the number that starts a heading (`## 3. Method`); a code block
+that is a command (indented or fenced, whose first line starts with a command word such
+as `python`, or fenced as bash/sh/shell/console; in any other fenced block only the lines
+starting with `$ `, and their backslash continuations, are commands, and the lines
+beneath them are output and are checked); and everything under a heading named "Sources"
+(numbers quoted from a paper go there) down to the next heading of the same or a higher
+level.
 
 HOW A NUMBER IS MATCHED. As a whole token against every OUTPUT pooled, never as a
 substring (`48` is not satisfied by `148`). Values are compared as decimals, so `0.93`
 equals `0.930` and `.93`, and `50,000` equals `50000`, and `1e-8` equals `1e-08`; the
 precision is not otherwise loosened (`0.93` is not satisfied by `0.9286`). `93%` is
-satisfied by `93%`, `93` or `0.93`. A plain number is also satisfied by either part of a
-fraction an output prints (`56` by `52/56`).
+satisfied by `93%`, `93` or `0.93`, and an entry `0.5` by an output `50%`. A plain number
+is also satisfied by either part of a fraction an output prints (`56` by `52/56`).
+
+THE LIMIT. A silent run means every figure in the entry appears somewhere in the outputs.
+It does not show that the figure is the right one for its sentence: a figure copied from
+the wrong row or subset passes if that value is printed anywhere else. A reviewer still
+reads each figure against its row.
 """
 
 from __future__ import annotations
@@ -68,6 +76,7 @@ _COMMAND = re.compile(
     r"^\s*(?:\$|python3?\b|pytest\b|assaywatch\b|snakemake\b|git\b|gh\b|conda\b|pip\b|bash\b|sh\b"
     r"|ruff\b|mlr\b|jq\b|grep\b|cat\b|cd\b|\./|scripts/)"
 )
+_DOLLAR = re.compile(r"^\s*\$\s")
 _SHELL_FENCE = re.compile(r"^\s*(?:```|~~~)\s*(?:bash|sh|shell|zsh|console)\b", re.I)
 _FENCE = re.compile(r"^\s*(?:```|~~~)")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
@@ -112,7 +121,13 @@ def _printed(text: str) -> set[str]:
 def _blank(line: str) -> str:
     for pat in _IGNORED:
         line = pat.sub(lambda m: " " * len(m.group(0)), line)
-    return _YEAR.sub(lambda m: " " * len(m.group(0)), line)
+    return _YEAR.sub(lambda m: m.group(0) if _in_fraction(line, m) else " " * len(m.group(0)), line)
+
+
+def _in_fraction(line: str, year: re.Match) -> bool:
+    """A year-like number that is a part of a fraction (`12 of 2020`, `5/2016`) is not a year."""
+    before, after = line[: year.start()], line[year.end() :]
+    return bool(re.search(r"[\d.,]\s*(?:/|\s+of)\s*$", before) or re.match(r"\s*(?:/|of\s)\s*\d", after))
 
 
 def _looked_up(entry_text: str):
@@ -123,6 +138,7 @@ def _looked_up(entry_text: str):
     skip_block = False  # inside an indented command block, until a blank line
     sources_level: int | None = None
     prev_blank = True
+    continued = False  # inside a `$` command that ends in a backslash
     for n, line in enumerate(lines, 1):
         if _FENCE.match(line):
             if in_fence:
@@ -130,11 +146,17 @@ def _looked_up(entry_text: str):
             else:
                 in_fence = True
                 nxt = lines[n] if n < len(lines) else ""
-                fence_is_command = bool(_SHELL_FENCE.match(line) or _COMMAND.match(nxt))
+                # A `$` block is not skipped whole: only its `$` lines are commands.
+                fence_is_command = bool(
+                    _SHELL_FENCE.match(line) or (_COMMAND.match(nxt) and not _DOLLAR.match(nxt))
+                )
+            continued = False
             prev_blank = False
             continue
         if in_fence:
-            if sources_level is None and not fence_is_command:
+            is_command = _DOLLAR.match(line) or continued
+            continued = bool(is_command) and line.rstrip().endswith("\\")
+            if sources_level is None and not fence_is_command and not is_command:
                 yield from ((n, line, t) for t in _tokens(_blank(line)))
             continue
         if not line.strip():

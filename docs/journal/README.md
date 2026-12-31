@@ -17,7 +17,14 @@ not a plan**:
   p = 0.019 in the morning and corrected to p = 0.071 the same day, once the confound the
   write-up itself had named was fixed.
 
-**Reviewing an entry that reports an analysis.** Run `python scripts/check_journal_numbers.py ENTRY OUTPUT...` on the entry and the files its script wrote: it lists each number the output does not print, and a number quoted from a paper belongs under a "Sources" heading, which it skips.
+**Reviewing an entry that reports an analysis.** Run
+`python scripts/check_journal_numbers.py ENTRY OUTPUT...` on the entry and the files its
+script wrote. It lists each number the outputs do not print. A number quoted from a paper
+belongs under a "Sources" heading, which it skips. A silent run means every figure in the
+entry appears somewhere in the outputs. It does not show that the figure is the right one
+for its sentence, so a figure copied from the wrong row or subset passes, and the reviewer
+still reads each figure against its row. A bare four-digit integer in the range of years
+is read as a year, so a count that size is not looked up.
 
 **Where to start instead.** `../INDEX.md` indexes everything here, grouped by what you
 want rather than by date; `../RESUME-HERE.md` is where work actually stopped, newest
