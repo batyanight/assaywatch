@@ -453,6 +453,60 @@ def _md_table(head: list[str], body: list[list[Any]]) -> str:
     return "\n".join(lines)
 
 
+def _probe_fails_at_zero(rows: list[dict]) -> list[dict]:
+    """Deletion templates whose probe site is gone: called fail at penalty 0, nothing scored."""
+    return [
+        r
+        for r in rows
+        if r["has_deletion"]
+        and _deletion_kind(r) == ("probe", "no probe site")
+        and r["call"] == "fail"
+        and r["penalty"] == 0
+    ]
+
+
+def _pvalue_line(pvalues: list[float]) -> str | None:
+    """The p-value line: a power-of-ten bound when the largest is finite and in (0, 1)."""
+    if not pvalues:
+        return None
+    top = float("nan") if any(math.isnan(p) for p in pvalues) else max(pvalues)
+    head = f"- Spearman p-values above ({len(pvalues)} in all)"
+    if math.isfinite(top) and 0 < top < 1:
+        # The smallest power of ten above the largest p-value: every p-value is below it.
+        return f"{head}: all below 1e{math.floor(math.log10(top)) + 1}"
+    return f"{head}: largest {top:.2g}"
+
+
+def _quoted_figures(main_set: list[dict], del_set: list[dict], cfg: dict, pvalues: list[float]) -> list[str]:
+    """The figures the journal entry states in words, each computed from the scored rows."""
+    lines = []
+    sub_fail = [r for r in main_set if r["call"] == "fail"]
+    lines.append(
+        f"- Substitution-only templates called fail that are changed: "
+        f"{sum(r['changed'] for r in sub_fail)} of {len(sub_fail)}"
+    )
+    probe_dels = [r for r in del_set if _deletion_kind(r)[0] == "probe"]
+    lines.append(
+        f"- Probe-site deletions called fail at penalty 0.0 (no probe site): "
+        f"{len(_probe_fails_at_zero(probe_dels))} of {len(probe_dels)}"
+    )
+    primer_dels = [r for r in del_set if _deletion_kind(r)[0] == "primer"]
+    primer_shifted = [r for r in primer_dels if _deletion_kind(r)[1] == "found shifted"]
+    primer_lost = [r for r in primer_dels if r["call"] == "no_amplicon"]
+    lines.append(
+        f"- Primer-site deletions found shifted and scored as mismatches: {len(primer_shifted)} of {len(primer_dels)}"
+    )
+    lines.append(f"- Primer-site deletions called no_amplicon: {len(primer_lost)} of {len(primer_dels)}")
+    amp_cfg = cfg["amplicon"]
+    lines.append(
+        f"- Product-size window applied (config.yaml amplicon): {int(amp_cfg['min_bp']):,} to {int(amp_cfg['max_bp']):,} bp"
+    )
+    p_line = _pvalue_line(pvalues)
+    if p_line:
+        lines.append(p_line)
+    return lines
+
+
 def _band(p: float | None) -> str:
     """A reporting bin for the Ct-change table. No scoring meaning."""
     if p is None:
@@ -940,11 +994,7 @@ def main(argv: list[str] | None = None) -> int:
             say(
                 f"- Spearman rho, total penalty against largest Ct change, {name}: {rh:.3f} (n = {k}, {left} left out, p = {p:.2g})"
             )
-        probe_del_zero = [
-            r
-            for r in rows
-            if r["has_deletion"] and _deletion_kind(r) == ("probe", "no probe site") and r["penalty"] == 0
-        ]
+        probe_del_zero = _probe_fails_at_zero(rows)
         say(
             f"- Templates in band 0 that are probe-deletion fails with no probe scored: {len(probe_del_zero)}, "
             f"of which changed: {sum(r['changed'] for r in probe_del_zero)}"
@@ -953,35 +1003,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # ---- Figures the journal entry quotes in words rather than as table cells ----
     say("## Figures the journal entry quotes")
-    sub_fail = [r for r in main_set if r["call"] == "fail"]
-    say(
-        f"- Substitution-only templates called fail that are changed: "
-        f"{sum(r['changed'] for r in sub_fail)} of {len(sub_fail)}"
-    )
-    probe_dels = [r for r in del_set if _deletion_kind(r)[0] == "probe"]
-    probe_zero = [
-        r
-        for r in probe_dels
-        if _deletion_kind(r) == ("probe", "no probe site") and r["call"] == "fail" and r["penalty"] == 0
-    ]
-    say(
-        f"- Probe-site deletions called fail at penalty 0.0 (no probe site): {len(probe_zero)} of {len(probe_dels)}"
-    )
-    primer_dels = [r for r in del_set if _deletion_kind(r)[0] == "primer"]
-    primer_shifted = [r for r in primer_dels if _deletion_kind(r)[1] == "found shifted"]
-    primer_lost = [r for r in primer_dels if r["call"] == "no_amplicon"]
-    say(
-        f"- Primer-site deletions found shifted and scored as mismatches: {len(primer_shifted)} of {len(primer_dels)}"
-    )
-    say(f"- Primer-site deletions called no_amplicon: {len(primer_lost)} of {len(primer_dels)}")
-    amp_cfg = cfg["amplicon"]
-    say(
-        f"- Product-size window applied (config.yaml amplicon): {int(amp_cfg['min_bp']):,} to {int(amp_cfg['max_bp']):,} bp"
-    )
-    if rho_pvalues:
-        # The smallest power of ten above the largest p-value: every p-value is below it.
-        bound = math.floor(math.log10(max(rho_pvalues))) + 1
-        say(f"- Spearman p-values above ({len(rho_pvalues)} in all): all below 1e{bound}")
+    for line in _quoted_figures(main_set, del_set, cfg, rho_pvalues):
+        say(line)
     say()
 
     args.out.mkdir(parents=True, exist_ok=True)
