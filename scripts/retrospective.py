@@ -539,8 +539,8 @@ def status_as_of(
     per question, which is what `--cases` does.
 
     It applies no rename map: rows under a pre-rename id do not meet the registry's
-    chemistry, scope or exclusivity entries for the id they were renamed to. `main`
-    bridges those maps itself before scoring.
+    chemistry, scope or exclusivity entries for the id they were renamed to, nor the
+    config's `lineage.sublineage` entry for it. `main` bridges those itself before scoring.
     """
     return status_from_evidence(
         load_evidence(calls_path, retrieved, cfg, query_taxids, registry),
@@ -646,6 +646,43 @@ def _bridge_renamed(
     return out
 
 
+def _bridge_sublineage(cfg: dict, renamed: dict[str, str], current: set[str]) -> dict:
+    """`cfg` with each pre-rename id also given the `lineage.sublineage` entry of the id it was renamed to.
+
+    The sublineage resolvers, and the choice of assays whose records' titles are read, come
+    from the ids under `lineage.sublineage`. A current config keys an entry by the new id, so
+    without this the rows a calls table from before the rename holds under the old id get no
+    chain and are grouped by taxid, with no message.
+
+    The same walk and guard as `_bridge_renamed`: an old id that is a current id gets
+    nothing. An entry the config already holds under the old id is kept, which is how
+    a run's own effective config, keyed by the ids that run used, reads as it did.
+
+    The copy under the old id leaves `cluster` out of its chain. A cluster map is built
+    from the rows under the entry's own id and that id's registry entry, so for the old id
+    it would be empty, a resolver with an empty map defers on every record, and building it
+    would warn that the old id has no registry taxid. Dropping it resolves the same way with
+    no warning. A chain of `cluster` alone is not copied, because an emptied chain means
+    `subtaxid` to `build_resolvers`; old-id rows of such an assay keep taxid grouping.
+    With nothing to add, `cfg` is returned as is.
+    """
+    lcfg = cfg.get("lineage") or {}
+    entries = lcfg.get("sublineage") or {}
+    copies = {}
+    for aid, e in entries.items():
+        chain = (e or {}).get("chain") or []
+        if "cluster" not in chain:
+            copies[aid] = e
+        elif any(step != "cluster" for step in chain):
+            kept = {k: v for k, v in e.items() if k != "cluster"}
+            copies[aid] = {**kept, "chain": [step for step in chain if step != "cluster"]}
+    bridged = _bridge_renamed(copies, renamed, current) or {}
+    added = {k: v for k, v in bridged.items() if k not in entries}
+    if not added:
+        return cfg
+    return {**cfg, "lineage": {**lcfg, "sublineage": {**entries, **added}}}
+
+
 def _pending_ids(registry: Path) -> set[str]:
     """The ids of the pending entries, in the `pending/` folder beside `registry`; empty if none.
 
@@ -733,9 +770,13 @@ def main(argv: list[str] | None = None) -> int:
     scope_map = _bridge_renamed(scope_map, renamed, current)
     exclude_map = _bridge_renamed(exclude_map, renamed, current)
     query_taxids = _bridge_renamed(query_taxids, renamed, current)
+    # The config's sublineage entries are keyed by assay id too. Bridged for `load_evidence`,
+    # which builds the resolver chains from them and reads titles for the assays whose chain
+    # names `title`.
+    evidence_cfg = _bridge_sublineage(cfg, renamed, current)
 
     def evidence_for_calls() -> Evidence:
-        evidence = load_evidence(calls, args.retrieved, cfg, query_taxids, registry)
+        evidence = load_evidence(calls, args.retrieved, evidence_cfg, query_taxids, registry)
         return replace(evidence, chemistry=_bridge_renamed(evidence.chemistry, renamed, current))
 
     if not args.cases:
