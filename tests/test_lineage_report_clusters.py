@@ -147,3 +147,50 @@ def test_a_year_the_counter_could_not_reach_is_not_read_as_zero():
     comp = _comp(coverage={"query": {2020: 157}, "taxon": {2020: 568, 2023: 3742}})
     out = " ".join(" ".join(cluster_section(comp)).split())
     assert "2020 28%" in out and "2023" not in out.split("per deposit year:")[1].split("(best")[0]
+
+
+# ---- an assay with no design year (#78) ----
+
+_NO_YEAR_NOTE = "New since design cannot be told for this entry, because its design year is not known."
+_TABLE_HEAD = "| Cluster | Records | Detected | First year | New since design | Also in the titles |"
+
+
+def _two_assays():
+    calls = {
+        "A": [{"assay_id": "A", "record_id": "AB1.1", "call": "detect"}],
+        "B": [{"assay_id": "B", "record_id": "AB2.1", "call": "detect"}],
+    }
+    return calls, CompositionRun("2026-01-01", {"A": _comp(), "B": _comp()})
+
+
+def test_an_assay_with_no_design_year_says_why_new_since_design_is_blank():
+    calls, run = _two_assays()
+    out = render_lineage_report(
+        calls, {}, {}, min_records=1, composition=run, design_years={"A": None, "B": 2011}
+    )
+    assert out.count(_NO_YEAR_NOTE) == 1
+    # under A, directly above A's table, and not under B
+    assert out.index("## A") < out.index(_NO_YEAR_NOTE) < out.index(_TABLE_HEAD) < out.index("## B")
+
+
+def test_an_assay_with_a_design_year_and_a_call_without_design_years_render_as_before():
+    calls, run = _two_assays()
+    before = render_lineage_report(calls, {}, {}, min_records=1, composition=run)
+    assert _NO_YEAR_NOTE not in before
+    with_years = render_lineage_report(
+        calls, {}, {}, min_records=1, composition=run, design_years={"A": 2011, "B": 2015}
+    )
+    assert with_years == before
+    assert "\n".join(cluster_section(_comp())) == "\n".join(cluster_section(_comp(), design_year_known=True))
+
+
+def test_the_sentence_is_the_same_as_the_entry_page_s():
+    from assaywatch import site_render
+    from assaywatch.lineage_report import _NO_DESIGN_YEAR_NOTE
+
+    page = site_render._composition_block(
+        {"years": [2020], "cut": 0.05, "ids": [0], "names": ["x"], "records": [[1]]},
+        design_year_known=False,
+    )
+    assert _NO_DESIGN_YEAR_NOTE in "".join(page)
+    assert _NO_YEAR_NOTE == _NO_DESIGN_YEAR_NOTE
