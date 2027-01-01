@@ -8,7 +8,7 @@
     [`GLOSSARY.md`](https://github.com/batyanight/assaywatch/blob/main/GLOSSARY.md)
     propagate here.
     Terms are cross-linked: the first mention of another defined term in a
-    definition links to it (179 links).
+    definition links to it (183 links).
     `status` is defined by more than one entry and so
     deliberately not linked.
 
@@ -191,6 +191,14 @@ word for a concept.
 **retrieval group**{: #term-retrieval-group } — a (taxid, `target.query`) pair; assays sharing both share one [archive](#term-archive), on disk at `data/retrieved/<taxid>/<slug>/` (`retrieve.py`, `groups.py`).
 
 **archive**{: #term-archive } — the gzipped FASTA plus `*.meta.tsv.gz` for one [retrieval group](#term-retrieval-group), keeping whole records so rescreening at any setting is free (`windows.py`, `retrieve.py`).
+
+**taxonomy cache**{: #term-taxonomy-cache } — `docs/taxonomy-cache.json.gz` (`drift.scope_taxonomy`): NCBI's tree as parent links, ranks, names, merged taxids and the taxids NCBI has no record of (`missing`), built by `scripts/build_taxonomy_cache.py` and changed only by pull request (`taxonomy.py`).
+
+**taxonomy top-up**{: #term-taxonomy-top-up } — the small NCBI lookup, kept as gitignored run state beside the archives, that fills taxids the [taxonomy cache](#term-taxonomy-cache) lacks, so a routine run places new taxids unattended; it never re-places a node the cache holds (assaywatch#94; built in #100).
+
+**called taxid**{: #term-called-taxid } — the taxid of any [call](#term-call) row, whatever its [assay](#term-assay), window or date, read from the same taxid map the assessing stages use. A row with no taxid is outside it (`report.called_taxids`).
+
+**placed taxid / unplaced taxid**{: #term-placed-taxid-unplaced-taxid } — a [called taxid](#term-called-taxid) is placed when its current id (merges followed) has a parent link in the tree. An unplaced one is not rolled up to its species and matches `scope_taxids` and `exclusivity_taxids` only as itself, so `assaywatch report` stops with exit 3 and names it (`taxonomy.check_placed`, `UnplacedTaxids`).
 
 **assembly (`asm` group)**{: #term-assembly } — a [retrieval group](#term-retrieval-group) of sampled bacterial genome assemblies (`assemblies.taxa`, `per_year`) cut down to the loci the oligos could build an [amplicon](#term-amplicon) in, used where gene-level deposits stopped (`assemblies.py`).
 

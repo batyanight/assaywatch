@@ -306,7 +306,7 @@ def _build_without_taxid_column(tmp_path: Path, sidecar_rows: int | None) -> Non
     backfill = tmp_path / "backfill.tsv.gz"
     with gzip.open(backfill, "wt") as fh:
         fh.write("accession\ttaxid\n")
-        fh.writelines(f"{a}\t9\n" for a in sorted(accessions)[:sidecar_rows])
+        fh.writelines(f"{a}\t562\n" for a in sorted(accessions)[:sidecar_rows])
     cfg["lineage"]["taxid_backfill"] = str(backfill)
     build(calls_path, FIXTURES / "registry", retrieved, cfg, run_date="2026-11-01", today=date(2026, 11, 1))
 

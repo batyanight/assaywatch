@@ -2768,6 +2768,17 @@ def assessment_inputs(
     from assaywatch.taxonomy import taxonomy_from_config
 
     taxonomy = taxonomy_from_config(cfg)
+    if taxonomy is not None and taxid_map is not None:
+        # Every status rests on the tree placing every called taxid (#94): stop before any
+        # is assessed rather than let a gap move one with only a warning.
+        from assaywatch.taxonomy import check_placed
+
+        check_placed(
+            called_taxids(calls, taxid_map),
+            taxonomy,
+            cache=Path(cfg["drift"]["scope_taxonomy"]),
+            retrieved=retrieved,
+        )
     if taxa_cache_data is not None:
         from assaywatch.lineage import name_lineages_from_taxonomy
 
@@ -2959,12 +2970,6 @@ def build(
         except ValueError:
             today = None
     drifts, taxonomy = assess_as_reported(calls, dates, assays, retrieved, cfg, today)
-    if taxonomy is not None and taxonomy.unknown:
-        print(
-            f"warning: {len(taxonomy.unknown)} taxids not in the taxonomy cache were matched exactly; "
-            "rebuild it with scripts/build_taxonomy_cache.py",
-            file=sys.stderr,
-        )
     gaps = coverage_gaps(drifts, taxa, cfg)
     # Nested families are read from the SAME deduplicated calls the drift
     # statistic uses, so the two never disagree about which records exist.
@@ -3048,15 +3053,21 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     cfg = load_config(args.config)
-    md, page, drifts, _nests = build(
-        args.calls,
-        args.registry,
-        args.retrieved,
-        cfg,
-        run_date=args.run_date,
-        figures_dir=args.figures,
-        composition=args.composition,
-    )
+    from assaywatch.taxonomy import UnplacedTaxids
+
+    try:
+        md, page, drifts, _nests = build(
+            args.calls,
+            args.registry,
+            args.retrieved,
+            cfg,
+            run_date=args.run_date,
+            figures_dir=args.figures,
+            composition=args.composition,
+        )
+    except UnplacedTaxids as stop:
+        print(stop.message("report"), file=sys.stderr, end="")
+        return 3
     args.out.mkdir(parents=True, exist_ok=True)
     atomic.write_text(args.out / "report.md", md)
     atomic.write_text(args.out / "report.html", page)
