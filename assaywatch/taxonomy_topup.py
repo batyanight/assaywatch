@@ -22,6 +22,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
@@ -155,6 +156,19 @@ def _fold(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _run_date(cfg: dict, record: Path | None) -> str:
+    """The run's date: the config's, else the date-named folder the record goes in, else today.
+
+    The pipeline's effective config carries no `run_date`, and a resumed run keeps the date it
+    started with, so the record's own folder (`results/DATE/`) is the run's date, not the clock.
+    """
+    if cfg.get("run_date"):
+        return str(cfg["run_date"])
+    if record is not None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", record.resolve().parent.name):
+        return record.resolve().parent.name
+    return date.today().isoformat()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="assaywatch taxonomy-topup", description=__doc__.split("\n\n")[0])
     ap.add_argument("--retrieved", type=Path, required=True, help="the archives; the top-up is written here")
@@ -203,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
     with gzip.open(cache, "rt") as fh:
         cache_built = json.load(fh).get("built")
     record = {
-        "run_date": str(cfg.get("run_date") or date.today().isoformat()),
+        "run_date": _run_date(cfg, args.record),
         "cache": {"path": str(cache), "sha1": result.cache_sha1, "built": cache_built},
         "topup": {"path": str(topup_path), "sha1": result.topup_sha1, "taxids_held": result.held},
         "asked": result.asked,

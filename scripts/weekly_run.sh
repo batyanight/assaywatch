@@ -137,6 +137,10 @@ fi
   # Sunday silently cost every Sunday after it.
   caffeinate -i "${RUN[@]}" snakemake --cores "$CORES" --rerun-incomplete --config email="$EMAIL"
 
+  # How big the taxonomy top-up was this run. The tracked cache is refreshed by pull request
+  # once four of these lines have been read (assaywatch#94).
+  "${RUN[@]}" python scripts/topup_line.py results
+
   # What changed, if anything. --quiet prints nothing on a quiet week, which is
   # what this script was written for.
   echo "--- what changed since the previous run ---"
@@ -156,6 +160,7 @@ fi
       echo "=== $(date -Iseconds) done, tier pass failed ==="
       exit "$TIER_RC"
     fi
+    "${RUN[@]}" python scripts/topup_line.py results-tier
   fi
   echo "=== $(date -Iseconds) done ==="
 } 2>&1 | tee -a "$LOG"

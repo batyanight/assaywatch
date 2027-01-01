@@ -56,6 +56,7 @@ from assaywatch.settings import Settings
 from assaywatch.signature import screen_key
 from assaywatch.triggers import source_names
 from assaywatch.registry import _mined_blocks
+from assaywatch.registry import load as load_registry
 from assaywatch.validate import iter_files, load_assay, not_live_because
 
 configfile: "config.yaml"
@@ -290,6 +291,32 @@ _REPORT_PARAMS = {
     # "tier": the report prints the tier label, so a changed tier changes its bytes.
     "inputs": _registry_and_config_hash("drift", "degeneracy", "scoring", "amplicon", "lineage", "tier"),
 }
+def _topup_inputs_hash():
+    """What `taxonomy_topup.wanted_taxids` reads from the registry and the config, and no more.
+
+    The registry's target taxids and scope taxids, the cache's path and the taxid sidecar's name.
+    Hashing the whole registry and the `drift` and `lineage` blocks would rerun the top-up, and
+    so every stage that takes its record, on an edit that cannot change which taxids it asks for.
+    """
+    taxids = set()
+    for assay in load_registry(Path(REGISTRY), pending=True).values():
+        if assay.target.taxid is not None:
+            taxids.add(assay.target.taxid)
+        taxids.update(assay.target.scope_taxids or [])
+    named = [
+        (config.get("drift") or {}).get("scope_taxonomy"),
+        (config.get("lineage") or {}).get("taxid_backfill"),
+    ]
+    return hashlib.sha1(json.dumps([sorted(taxids), named], default=str).encode()).hexdigest()[:16]
+
+
+# The taxonomy top-up asks NCBI about the taxids of the retrieved archives and the registry
+# that the tracked cache cannot place. An edit to its code reruns it, and with it everything
+# that takes its record; the rerun asks NCBI only for what is still missing.
+_TOPUP_PARAMS = {
+    "code": _package_hash(*source_names("taxonomy_topup")),
+    "inputs": _topup_inputs_hash(),
+}
 _DEGENERACY_PARAMS = {
     "code": _package_hash(*source_names("degeneracy")),
     "inputs": _registry_and_config_hash("degeneracy"),
@@ -332,7 +359,7 @@ wildcard_constraints:
 
 
 # Retrieval needs the internet, which cluster compute nodes often lack.
-localrules: retrieve
+localrules: retrieve, taxonomy_topup
 
 
 # --------------------------------------------------------------------------
@@ -488,6 +515,29 @@ checkpoint retrieve:
     shell:
         "assaywatch retrieve {REGISTRY} --email {EMAIL} --run-record {output.run} "
         "--config {CONFIG_EFFECTIVE}"
+
+
+rule taxonomy_topup:
+    """Place the taxids the tracked taxonomy cache lacks, so no stage below stops on one (#94).
+
+    Runs after `retrieve`, whose run record is its input: the archives' taxid sidecars are
+    written by then. It asks NCBI only for taxids the cache cannot place and writes them to
+    `<retrieved>/.taxonomy.topup.json.gz`, run state that `taxonomy.load_taxonomy` reads as a
+    gap filler. The declared output is the run record, which names the cache and the top-up by
+    hash, and every assessing rule takes it as an input, so none of them can start first.
+    Local: it needs the internet, as `retrieve` does.
+    """
+    input:
+        run=RETRIEVED / "runs" / f"{TODAY}.json",
+        taxonomy=config["drift"]["scope_taxonomy"],
+    output:
+        RESULTS / RUN_DATE / "taxonomy-topup.json",
+    params:
+        code=_TOPUP_PARAMS["code"],
+        inputs=_TOPUP_PARAMS["inputs"],
+    shell:
+        "assaywatch taxonomy-topup --retrieved {RETRIEVED} --registry {REGISTRY} "
+        "--email {EMAIL} --config {CONFIG_EFFECTIVE} --record {output}"
 
 
 def archives(wildcards):
@@ -712,6 +762,10 @@ rule site_drift:
     input:
         calls=RESULTS / RUN_DATE / "calls.tsv.gz",
         twins=RESULTS / RUN_DATE / "refseq-twins.tsv.gz",
+        # The roll-up and the scope ancestry read the cache and its top-up, and the run
+        # record says the top-up ran first.
+        taxonomy=config["drift"]["scope_taxonomy"],
+        topup=RESULTS / RUN_DATE / "taxonomy-topup.json",
     output:
         md=RESULTS / RUN_DATE / "site-drift.md",
         tsv=RESULTS / RUN_DATE / "site-drift.tsv",
@@ -743,6 +797,8 @@ rule lineage_analysis:
     input:
         calls=RESULTS / RUN_DATE / "calls.tsv.gz",
         composition=RESULTS / RUN_DATE / "composition.json",
+        taxonomy=config["drift"]["scope_taxonomy"],
+        topup=RESULTS / RUN_DATE / "taxonomy-topup.json",
     output:
         md=RESULTS / RUN_DATE / "lineage.md",
     params:
@@ -794,6 +850,7 @@ rule figures:
         calls=RESULTS / RUN_DATE / "calls.tsv.gz",
         twins=RESULTS / RUN_DATE / "refseq-twins.tsv.gz",
         taxonomy=config["drift"]["scope_taxonomy"],
+        topup=RESULTS / RUN_DATE / "taxonomy-topup.json",
     output:
         forest=RESULTS / RUN_DATE / "figures" / "forest.svg",
         sites=RESULTS / RUN_DATE / "figures" / "site-positions.svg",
@@ -859,6 +916,7 @@ rule composition:
         # carries the series or says why: the rule above always writes a file, from the
         # cache when NCBI cannot be reached.
         coverage=RESULTS / RUN_DATE / "coverage.json",
+        topup=RESULTS / RUN_DATE / "taxonomy-topup.json",
     output:
         tsv=RESULTS / RUN_DATE / "composition.tsv",
         json=RESULTS / RUN_DATE / "composition.json",
@@ -907,6 +965,8 @@ rule report:
         # The lineage-mix lens. A hard input, so the section and the tables beside it
         # always come from one run.
         composition=RESULTS / RUN_DATE / "composition.json",
+        # Read for the report's top-up line, and it orders the top-up before the report.
+        topup=RESULTS / RUN_DATE / "taxonomy-topup.json",
     output:
         md=RESULTS / RUN_DATE / "report.md",
         html=RESULTS / RUN_DATE / REPORT_HTML,
