@@ -7,7 +7,7 @@ import pytest
 
 from assaywatch.calls import read_dates
 from assaywatch.lineage import read_taxid_map
-from assaywatch.metadata import read_column
+from assaywatch.metadata import read_collection_years, read_column
 from assaywatch.walk import find_files
 
 HEADER = ["accession", "taxid", "created", "updated", "title"]
@@ -49,3 +49,24 @@ def test_a_symlink_loop_is_an_error_naming_the_link(tmp_path):
     (root / "10245" / "loop").symlink_to(root, target_is_directory=True)
     with pytest.raises(ValueError, match="loop"):
         list(find_files(root, "*.meta.tsv.gz"))
+
+
+def test_two_symlinks_to_one_folder_are_an_error_naming_the_link(tmp_path):
+    real = _plain(tmp_path / "real")
+    root = tmp_path / "r"
+    root.mkdir()
+    (root / "a").symlink_to(real / "10245", target_is_directory=True)
+    (root / "b").symlink_to(real / "10245", target_is_directory=True)
+    with pytest.raises(ValueError, match="already being read"):
+        list(find_files(root, "*.meta.tsv.gz"))
+
+
+def test_collection_years_are_found_under_a_symlinked_asm_folder(tmp_path):
+    real = tmp_path / "real" / "10245" / "asm"
+    real.mkdir(parents=True)
+    with gzip.open(real / "x.meta.tsv.gz", "wt") as fh:
+        fh.write("accession\tcollected\nGCA_1.1\t2019-05-06\n")
+    root = tmp_path / "linked" / "10245"
+    root.mkdir(parents=True)
+    (root / "asm").symlink_to(real, target_is_directory=True)
+    assert read_collection_years(tmp_path / "linked", {"GCA_1.1"}) == {"GCA_1.1": 2019}

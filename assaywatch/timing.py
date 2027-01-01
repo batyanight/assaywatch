@@ -450,6 +450,7 @@ def directory_bytes(paths: Iterable[Path | str], pattern: str = "*") -> int:
         if root.is_file():
             total += root.stat().st_size
             continue
+        # rglob on purpose: size probe over arbitrary paths; a miss only undercounts a display.
         for f in root.rglob(pattern):
             try:
                 if f.is_file():
