@@ -1,6 +1,6 @@
 # Resume point
 
-Last updated: 2026-12-31, 7:44 PM (`origin/main` at `892f0bb`; v0.3.0 is the latest tag, `main` is 117 commits past it).
+Last updated: 2027-01-01, 12:54 PM (`origin/main` at `c0be6b4`; v0.3.0 is the latest tag, `main` is 145 commits past it).
 
 ## Current state
 
@@ -8,8 +8,9 @@ Done when: the weekly run scores every set of the current `tier-export.tsv` whos
 the record cap, in a separate tier, and the report labels them unreviewed (Batya, 2026-12-31,
 home#636; it replaces the line of 2026-12-28, which named 2,806 sets).
 
-One pull request is open and waits on Batya: #88, the rebuilt taxonomy cache (#76). It changes a
-status a run reports, so it is hers to merge. `main` holds everything below.
+No pull request is open. `main` holds everything below. The leftover worktrees were removed on 2027-01-01.
+The unreviewed-tier pilot outputs of 2026-12-28 and 12-30 are in `local/tier-pilot-air-2026-12-28/`
+(gitignored).
 
 - The tier is built and labelled: `import-tier`, the `literature_mined` flag, the report label,
   `weekly_run.sh --tier`, `validate --tier registry|unreviewed`, and Crossref retries that count
@@ -28,6 +29,19 @@ status a run reports, so it is hers to merge. `main` holds everything below.
   - Knight 2025 and Otwell 2025 per-template results are in the journal (#73).
   - The E. coli malB diagnosis, `docs/journal/2026-12-31-asm-taxid-effect.md` (#74): missing
     `asm` taxids made malB `declining` on 2026-11-10. #30 is closed.
+- Merged since the update of 2026-12-31, 7:44 PM: #88 (the taxonomy cache rebuilt from NCBI as of 2026-12-31, #76), #95 (a merge
+  recorded for a requested taxid NCBI returns under a new id, #90) and the taxonomy top-up chain of
+  spec #94 (tickets #97 to #102 closed, PRs #104 to #108):
+  - `Taxonomy.holds` and `check_placed` raise `UnplacedTaxids`, so `assaywatch report` and every other
+    assessing stage stop with exit 3 and name the taxids a called record carries that the cache
+    cannot place.
+  - `assaywatch taxonomy-topup` places the missing taxids from NCBI into a gitignored top-up file.
+    The Snakefile rule `taxonomy_topup` runs it after `retrieve`, and the report prints a
+    "Taxonomy top-up:" line. Home#653 chose to accept the wider taxid set for it.
+  - Pilot (#94, comment 8274977013) on the 2026-11-10 calls and the pre-#88 cache: the report stopped
+    with exit 3 naming 283 called taxids not in the cache. The top-up asked 284 and placed 284. After
+    it the report exited 0, with E. coli malB under Declining.
+  - #109 (readers of the retrieved folder did not follow symlinked folders) is fixed by PR #110.
 - The development set on the 2026-10-31 calls now prints failures caught 7/11 (7 of the 8 failures it
   judged), precision of `declining` 4/10 against a base rate of 11 of 43, and false alarms 4/32.
   The 7/11 was 6/11 in v0.1.0 (the Hellgren entry gained taxid 31272 on 2026-11-01); the wording is
@@ -36,10 +50,11 @@ status a run reports, so it is hers to merge. `main` holds everything below.
 
 Open issues:
 
-- #76: the sizing run over all assays is posted there (2026-12-31). The rule already counts
-  strain-level taxids with their species. The taxonomy cache of 2026-11-06 lacked 283 of the
-  130,474 called taxids, and #88 rebuilds it. What a run does when a called taxid is missing
-  from the cache is decided (it stops and names them, home#635) and needs a spec before any code.
+- #76: both things it left open are done. The cache is rebuilt (#88), and a run that meets an
+  unplaced taxid stops and says so (#94 chain). The issue is still open and waits on Batya to close
+  it or name what remains.
+- #103: `import-tier` writes inosine as N instead of skipping the set, and counts a validation
+  failure apart from an incomplete row. Not started.
 - #66: a gene search misses records the primers match, so 537 sets on large taxa stay unscored.
   Settling the method waits on downloading the under-cap taxa, which gives more whole downloads to
   test on. Those sets are outside the "Done when" line above and are a phase of their own.
