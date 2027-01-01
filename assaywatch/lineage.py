@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 from assaywatch.accession import strip_version
 from assaywatch.interval import wilson_interval
 from assaywatch.settings import Lineage
+from assaywatch.walk import find_files
 
 if TYPE_CHECKING:
     from assaywatch.taxonomy import Taxonomy
@@ -93,7 +94,7 @@ def read_taxid_backfill(lineage_cfg: dict[str, Any], retrieved: Path) -> dict[st
                 acc, _, tx = line.rstrip("\n").partition("\t")
                 if tx.isdigit():
                     out[strip_version(acc)] = int(tx)
-    for meta_path in sorted(retrieved.rglob("*.meta.tsv.gz")):
+    for meta_path in sorted(find_files(retrieved, "*.meta.tsv.gz")):
         with gzip.open(meta_path, "rt") as f:
             header = (f.readline() or "").rstrip("\n").split("\t")
             if "taxid" in header:

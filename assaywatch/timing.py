@@ -52,6 +52,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from assaywatch.walk import find_files
+
 __all__ = [
     "MARKER_NAME",
     "RunManifest",
@@ -448,6 +450,7 @@ def directory_bytes(paths: Iterable[Path | str], pattern: str = "*") -> int:
         if root.is_file():
             total += root.stat().st_size
             continue
+        # rglob on purpose: size probe over arbitrary paths; a miss only undercounts a display.
         for f in root.rglob(pattern):
             try:
                 if f.is_file():
@@ -654,7 +657,7 @@ def screening_progress(
     def probe() -> dict[str, Any]:
         total = done = 0
         n_total = n_done = 0
-        for archive in retrieved_root.rglob("*.fasta.gz"):
+        for archive in find_files(retrieved_root, "*.fasta.gz"):
             try:
                 size = archive.stat().st_size
             except OSError:

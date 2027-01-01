@@ -392,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
     # accession -> taxid, keyed unversioned. Two sources, cheapest first:
     # the backfill sidecar (one file, covers records retrieved before the taxid
     # field existed), then any archive metadata that already carries a taxid
-    # column. Archives live at <retrieved>/<taxid>/<group>/, so this is rglob.
+    # column. Archives live at <retrieved>/<taxid>/<group>/ (found by find_files).
     taxid_sidecar = read_taxid_backfill(lineage_cfg, args.retrieved)
     print(f"{len(taxid_sidecar)} taxids from the backfill", file=sys.stderr)
 

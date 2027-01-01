@@ -30,6 +30,7 @@ from pathlib import Path
 
 from assaywatch.accession import strip_version
 from assaywatch.fasta import read_fasta
+from assaywatch.walk import find_files
 
 FILENAME = "refseq-twins.tsv.gz"
 
@@ -49,7 +50,7 @@ def _digests(path: Path) -> list[tuple[str, bytes]]:
 
 def build(retrieved: Path, out: Path, *, workers: int = 1) -> None:
     """Write the map from every archive under `retrieved`. The bytes don't depend on `workers`."""
-    files = sorted(retrieved.rglob("*.fasta.gz"))
+    files = sorted(find_files(retrieved, "*.fasta.gz"))
     curated: dict[bytes, set[str]] = defaultdict(set)
     others: dict[bytes, set[str]] = defaultdict(set)
 
