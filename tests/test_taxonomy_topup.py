@@ -279,6 +279,16 @@ def test_usage_errors_exit_2(tmp_path):
     assert err.value.code == 2
 
 
+def test_the_record_s_run_date_is_the_folder_it_is_written_into(tmp_path):
+    """The pipeline's effective config has no run_date, and a resumed run is not today's."""
+    from datetime import date
+
+    record = tmp_path / "results" / "2026-11-01" / "taxonomy-topup.json"
+    assert taxonomy_topup._run_date({}, record) == "2026-11-01"
+    assert taxonomy_topup._run_date({"run_date": "2026-10-01"}, record) == "2026-10-01"
+    assert taxonomy_topup._run_date({}, tmp_path / "other" / "t.json") == date.today().isoformat()
+
+
 def test_the_top_up_file_is_gitignored():
     """Done-when 5, for the default retrieved directory and any other one."""
     for where in ("data/retrieved", "data/retrieved-air", "somewhere/else"):

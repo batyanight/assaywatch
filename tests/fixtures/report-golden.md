@@ -14,6 +14,8 @@ Registry status: 2 active, 1 draft. `draft` is a maintainer sign-off, not a data
 
 **Duplication check:** not run for this flagged assay: their binding-site footprints are unknown (the calls table includes screens from before the footprint columns were written, or counts diverged records as failures), so nothing can be said about whether the flags rest on duplicated records.
 
+Taxonomy top-up: 2 of 2 taxids the tracked cache lacked were placed by the top-up.
+
 Recent window: 24 months; earliest shown Nov 2024; threshold 90% detected; at least 15 recent evaluable records to flag. Deprecated assays are not screened.
 
 ## Start here (0)

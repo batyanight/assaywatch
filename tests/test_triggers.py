@@ -250,6 +250,7 @@ def test_every_rule_that_runs_an_assaywatch_module_is_accounted_for():
         # source_names("retrieve") like any other downstream rule.
         "retrieval_coverage": "retrieve",
         "refseq_twins": "refseq_twins",
+        "taxonomy_topup": "taxonomy_topup",
     }
     from assaywatch.cli import resolve
 
@@ -423,6 +424,7 @@ def _edited(tree: Path, relative: str, new_text):
             lambda s: s + "\n# edited\n",
             {
                 "retrieval_coverage",  # `retrieve` loads the registry through this module
+                "taxonomy_topup",  # it reads the registry's target taxids through `registry`
                 "screen_archive",
                 "degeneracy_table",
                 "collect_calls",
@@ -686,3 +688,25 @@ def test_the_documented_mac_half_plans_exactly_the_three_rules_the_air_left_out(
 
     without_targets = _snakemake_as_typed(half, "-n", "--cores", "4", *allowed, *config)
     assert _planned(without_targets) == set()
+
+
+@pytest.mark.slow
+def test_the_dry_run_plans_the_top_up_after_retrieve_and_before_every_assessing_rule(tree):
+    """`snakemake -n` lists jobs in the order they would run. Retrieval is forced so it is planned."""
+    r = _snakemake(tree, "-n", "--forcerun", "retrieve")
+    assert r.returncode == 0, r.stdout[-1500:] + r.stderr[-1500:]
+    order = re.findall(r"^(?:local)?(?:rule|checkpoint) (\w+):", r.stdout, flags=re.M)
+    assert "taxonomy_topup" in order, r.stdout[-1500:]
+    at = order.index("taxonomy_topup")
+    assert order.index("retrieve") < at
+    for rule in ("site_drift", "figures", "composition", "report", "lineage_analysis"):
+        assert at < order.index(rule), (rule, order)
+
+
+@pytest.mark.slow
+def test_the_real_run_wrote_the_run_record_with_its_keys(tree):
+    import json
+
+    doc = json.loads((tree / "results" / TODAY / "taxonomy-topup.json").read_text())
+    assert set(doc) == {"run_date", "cache", "topup", "asked", "placed", "merged", "deleted"}
+    assert "Taxonomy top-up:" in (tree / "results" / TODAY / "report.md").read_text()

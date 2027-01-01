@@ -96,6 +96,10 @@ def _render(
     tmp_path: Path, tier: str | None = None, footprints: bool = False, registry: Path = FIXTURES / "registry"
 ) -> tuple[str, str]:
     calls_path, retrieved = _inputs(tmp_path, footprints)
+    # The pipeline's taxonomy top-up record (#101); the report reads its count for one line.
+    (calls_path.parent / "taxonomy-topup.json").write_text(
+        '{"run_date": "2026-11-01", "asked": 2, "placed": 2, "merged": {}, "deleted": []}'
+    )
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
     # `lineage.taxid_backfill` names a gitignored file under data/retrieved. Left alone, the
     # render depended on whether this machine held it: the lineage sections appear only when

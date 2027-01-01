@@ -14,6 +14,8 @@ Registry status: 2 active, 1 draft. `draft` is a maintainer sign-off, not a data
 
 **Duplication check:** 1 of 1 flagged assays still hold when duplicated records are discounted (each distinct binding-site footprint counted once, and the sample size cut to the number of footprints).
 
+Taxonomy top-up: 2 of 2 taxids the tracked cache lacked were placed by the top-up.
+
 Recent window: 24 months; earliest shown Nov 2024; threshold 90% detected; at least 15 recent evaluable records to flag. Deprecated assays are not screened.
 
 ## Start here (1)
