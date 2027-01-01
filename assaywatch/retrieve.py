@@ -459,6 +459,14 @@ def record_run(cfg: dict[str, Any], run: TaxonRun) -> None:
 # --------------------------------------------------------------------------
 
 
+def draws_from_asm(assay: Any, cfg: dict[str, Any] | None) -> bool:
+    """True when the assay's taxid is listed under `assemblies.taxa`, so its records
+    can come from an `asm` archive as well as its own query group."""
+    taxid = assay.target.taxid
+    taxa = set(((cfg or {}).get("assemblies") or {}).get("taxa") or [])
+    return taxid is not None and taxid in taxa
+
+
 def targets_from_registry(
     paths: list[Path], cfg: dict[str, Any] | None = None
 ) -> dict[tuple[int, str], dict[str, Any]]:
@@ -477,7 +485,6 @@ def targets_from_registry(
     """
     from assaywatch.validate import iter_files, load_assay
 
-    asm_taxa = set(((cfg or {}).get("assemblies") or {}).get("taxa") or [])
     out: dict[tuple[int, str], dict[str, Any]] = {}
     for target in paths:
         for path in iter_files(target):
@@ -491,7 +498,7 @@ def targets_from_registry(
             # assay actually targets that taxid, if any does.
             name = assay.target.taxon_name
             keys = [(assay.target.taxid, group_slug(assay.target.query), assay.target.query, name)]
-            if assay.target.taxid in asm_taxa:
+            if draws_from_asm(assay, cfg):
                 keys.append((assay.target.taxid, "asm", None, name))
             # A taxon the paper claims the assay excludes gets its own group, on
             # the assay's own query so only the relevant locus is fetched. It

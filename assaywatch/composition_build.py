@@ -448,6 +448,27 @@ def prefetch_references(
     return asked
 
 
+def _dated_record_ids(
+    records: Mapping[str, Sequence[Any]],
+    assays: Mapping[str, Any],
+    cfg: Mapping[str, Any],
+    *,
+    sidecar: Path | None,
+) -> set[str]:
+    """Record ids that could have a collection year: all of them with a sidecar, else only
+    those of assays whose records come from an `asm` archive (`retrieve.draws_from_asm`)."""
+    from assaywatch.retrieve import draws_from_asm
+
+    ids: set[str] = set()
+    for assay_id, rows in records.items():
+        if sidecar is None:
+            assay = assays.get(assay_id)
+            if assay is None or not draws_from_asm(assay, dict(cfg)):
+                continue
+        ids.update(r.record_id for r in rows)
+    return ids
+
+
 def build(
     calls_path: Path,
     registry: Path,
@@ -494,21 +515,16 @@ def build(
     taxonomy = inputs["taxonomy"]
     del calls, inputs
     # Once for the run: this walks every `asm` archive. Null `report.collection_sidecar` is
-    # the normal case today, and leaves only the assembly records' own dates.
-    # NOT NARROWED, and the review finding that asked for it is answered in the roadmap
-    # instead (finding 4, 2026-11-10). Materialising every record id here does sit at the
-    # 3.17 GB peak the docstring above names, and on the shipping config -- null
-    # `report.collection_sidecar` -- only the 13 `asm` assays can have a date at all. But
-    # `GraphRecord` carries no retrieval group, so there is no cheap per-record test for
-    # "could this have a date", and the obvious `getattr(r, "group", ...)` guard silently
-    # selects NOTHING and drops the dates of all 13. A correct narrowing needs the group
-    # from the registry, which is a change to this function's inputs, and that is not worth
-    # making between a release freeze and its run.
+    # the normal case today, and leaves only the assembly records' own dates. The ids asked
+    # for are narrowed to the assays that draw from `asm` (`_dated_record_ids`), because
+    # `GraphRecord` carries no retrieval group and a per-record `group` guard selected
+    # nothing; the group comes from the registry, once per assay.
     sidecar = (cfg.get("report") or {}).get("collection_sidecar")
+    sidecar = Path(sidecar) if sidecar else None
     collected = read_collection_years(
         retrieved,
-        {r.record_id for rows in records.values() for r in rows},
-        sidecar=Path(sidecar) if sidecar else None,
+        _dated_record_ids(records, assays, cfg, sidecar=sidecar),
+        sidecar=sidecar,
     )
 
     out: dict[str, AssayComposition] = {}

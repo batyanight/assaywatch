@@ -424,6 +424,64 @@ def test_the_composition_cli_defaults_to_the_cache_and_refuses_a_fetch_with_no_e
     assert P  # the import is used by the fixture helpers above
 
 
+# ---- Which record ids are asked for a collection year (#116) ----
+
+
+def _asm_cfg(*taxa: int) -> dict:
+    return {"assemblies": {"taxa": list(taxa)}}
+
+
+def test_draws_from_asm_is_true_only_for_a_taxid_listed_under_assemblies_taxa():
+    from types import SimpleNamespace
+
+    from assaywatch.retrieve import draws_from_asm
+
+    on = SimpleNamespace(target=SimpleNamespace(taxid=630))
+    off = SimpleNamespace(target=SimpleNamespace(taxid=99))
+    none = SimpleNamespace(target=SimpleNamespace(taxid=None))
+    assert draws_from_asm(on, _asm_cfg(630))
+    assert not draws_from_asm(off, _asm_cfg(630))
+    assert not draws_from_asm(none, _asm_cfg(630))
+    assert not draws_from_asm(on, {})
+    assert not draws_from_asm(on, {"assemblies": {"taxa": None}})
+
+
+def test_with_a_null_sidecar_only_asm_assays_records_are_asked_for():
+    from types import SimpleNamespace
+
+    from assaywatch.composition_build import _dated_record_ids
+
+    assays = {
+        "a": SimpleNamespace(target=SimpleNamespace(taxid=630)),
+        "b": SimpleNamespace(target=SimpleNamespace(taxid=99)),
+    }
+    records = {
+        "a": [SimpleNamespace(record_id="GCA_1.1")],
+        "b": [SimpleNamespace(record_id="AB1.1")],
+        "gone": [SimpleNamespace(record_id="ZZ9.1")],  # not in the registry
+    }
+    cfg = _asm_cfg(630)
+    assert _dated_record_ids(records, assays, cfg, sidecar=None) == {"GCA_1.1"}
+    assert _dated_record_ids(records, assays, cfg, sidecar=Path("s.tsv")) == {"GCA_1.1", "AB1.1", "ZZ9.1"}
+
+
+def test_build_asks_read_collection_years_only_for_asm_record_ids(tmp_path, monkeypatch):
+    from assaywatch import metadata
+
+    asked = []
+    real = metadata.read_collection_years
+
+    def spy(retrieved, accessions, **kw):
+        asked.append(set(accessions))
+        return real(retrieved, accessions, **kw)
+
+    monkeypatch.setattr(metadata, "read_collection_years", spy)
+    calls_path, reg, retrieved = _fixture(tmp_path)
+    cfg = {**CFG, "report": {**(CFG.get("report") or {}), "collection_sidecar": None}, **_asm_cfg(99999999)}
+    build(calls_path, reg, retrieved, cfg, run_date="2026-01-01", today=date(2026, 1, 1))
+    assert asked == [set()]
+
+
 @contextlib.contextmanager
 def _patched(module, name, value):
     old = getattr(module, name)
