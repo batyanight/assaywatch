@@ -60,9 +60,15 @@ from assaywatch.lineage import (  # noqa: E402
     title_assays,
 )
 from assaywatch.metadata import read_patent_accessions, read_titles  # noqa: E402
-from assaywatch.report import apply_anchor_fdr, key_calls_by_accession, read_calls, read_dates  # noqa: E402
+from assaywatch.report import (  # noqa: E402
+    apply_anchor_fdr,
+    called_taxids,
+    key_calls_by_accession,
+    read_calls,
+    read_dates,
+)
 from assaywatch.score import load_config  # noqa: E402
-from assaywatch.taxonomy import Taxonomy, taxonomy_from_config  # noqa: E402
+from assaywatch.taxonomy import Taxonomy, UnplacedTaxids, check_placed, taxonomy_from_config  # noqa: E402
 
 # `low coverage` is its own outcome, not a failure: it says the assay is below
 # threshold with no measurable fall, i.e. it never covered all of this diversity.
@@ -464,6 +470,14 @@ def load_evidence(
         titles = read_titles(retrieved, {r["record_id"] for a in wanted for r in by_assay.get(a, [])})
 
     taxonomy = taxonomy_from_config(cfg) if cfg else None
+    if taxonomy is not None and taxids is not None:
+        # Every status rests on the tree placing every called taxid (#94), as in the report.
+        check_placed(
+            called_taxids((r for rs in by_assay.values() for r in rs), taxids),
+            taxonomy,
+            cache=Path(cfg["drift"]["scope_taxonomy"]),
+            retrieved=retrieved,
+        )
     if taxa_cache is not None:
         taxa_cache = name_lineages_from_taxonomy(taxa_cache, taxonomy)
     patent = None
@@ -731,6 +745,16 @@ def resolve_assay_id(
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the script; a called taxid the taxonomy cannot place stops it with exit 3, as the
+    report does (#94)."""
+    try:
+        return _main(argv)
+    except UnplacedTaxids as stop:
+        print(stop.message("retrospective"), file=sys.stderr, end="")
+        return 3
+
+
+def _main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--calls", type=Path, default=None, help="calls.tsv.gz (default: the newest run)")
     ap.add_argument("--retrieved", type=Path, default=ROOT / "data" / "retrieved")

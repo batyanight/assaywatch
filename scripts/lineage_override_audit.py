@@ -49,7 +49,7 @@ from retrospective import (  # noqa: E402
 
 from assaywatch import registry  # noqa: E402
 from assaywatch.score import load_config  # noqa: E402
-from assaywatch.taxonomy import taxonomy_from_config  # noqa: E402
+from assaywatch.taxonomy import UnplacedTaxids, taxonomy_from_config  # noqa: E402
 
 COLUMNS = [
     "assay_id",
@@ -118,7 +118,11 @@ def main(argv: list[str] | None = None) -> int:
     entries = {a.id: a for a in map(registry.load_one, registry.files(args.registry))}
     renamed, removed = rename_map(args.renames)
 
-    evidence = load_evidence(args.calls, args.retrieved, cfg, _query_taxids(args.registry))
+    try:
+        evidence = load_evidence(args.calls, args.retrieved, cfg, _query_taxids(args.registry))
+    except UnplacedTaxids as stop:
+        print(stop.message("lineage_override_audit"), file=sys.stderr, end="")
+        return 3
     drifts, _ = status_from_evidence(evidence, cfg, args.as_of or date.today(), scope_map=scope_map)
 
     rows = []

@@ -27,7 +27,7 @@ from typing import Any
 
 from assaywatch import registry
 from assaywatch.accession import strip_version
-from assaywatch.taxonomy import Taxonomy, taxonomy_from_config
+from assaywatch.taxonomy import Taxonomy, UnplacedTaxids, taxonomy_from_config
 
 #: Archive more than this share behind what its query now returns, in unique accessions.
 ARCHIVE_BEHIND = 0.10
@@ -184,7 +184,11 @@ def main(argv: list[str] | None = None) -> int:
             return None
 
     taxonomy = taxonomy_from_config(cfg)
-    status = statuses(args.calls, args.registry, args.retrieved, cfg)
+    try:
+        status = statuses(args.calls, args.registry, args.retrieved, cfg)
+    except UnplacedTaxids as stop:
+        print(stop.message("scope-check"), file=sys.stderr, end="")
+        return 3
     rows = 0
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with open(args.out, "w", newline="") as fh:

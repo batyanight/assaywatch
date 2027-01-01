@@ -432,7 +432,13 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     cfg = load_config(args.config)
-    figures = build(args.calls, args.registry, args.retrieved, cfg, run_date=args.run_date)
+    from assaywatch.taxonomy import UnplacedTaxids
+
+    try:
+        figures = build(args.calls, args.registry, args.retrieved, cfg, run_date=args.run_date)
+    except UnplacedTaxids as stop:
+        print(stop.message("figures"), file=sys.stderr, end="")
+        return 3
     out = args.out / "figures"
     out.mkdir(parents=True, exist_ok=True)
     for name, contents in figures.items():

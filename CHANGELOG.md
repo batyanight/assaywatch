@@ -11,6 +11,8 @@ because none of them can be recomputed without the archives.
 
 ## Unreleased
 
+- **Every other stage that assesses a status stops on an unplaced taxid the way `assaywatch report` does: exit 3 and a message naming the stage (#99, spec #94).** The stages are `composition`, `sitedrift`, `figures`, `scope-check` (with `--calls`), `lineage-report`, and the scripts `retrospective.py` and `lineage_override_audit.py`. Before, `composition`, `sitedrift`, `figures` and `scope-check` reached the check through the report's code and ended in a traceback with exit 1, and `lineage-report`, `retrospective.py` and `lineage_override_audit.py` did not check, so a taxid the tree could not place was matched only as itself with nothing said. With every called taxid placed the output is unchanged.
+
 - **`assaywatch report` stops with exit 3 before assessing any status when a called taxid is not in the taxonomy cache (#98, spec #94).** The message names each unplaced taxid with its call-row count (20 at most, then "and N more"), lists taxids NCBI has no record of apart, and names the `taxonomy-topup` command. Before, such a taxid was matched only as itself and a status could move with a standard-error warning to say so (#76). The warning and `Taxonomy.unknown` are gone. With every called taxid placed the report is byte-identical. `taxonomy-topup` itself is #100 and not yet built.
 
 - **`scripts/build_taxonomy_cache.py` now records a merge for a requested taxid that NCBI

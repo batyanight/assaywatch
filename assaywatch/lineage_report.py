@@ -11,7 +11,7 @@ import argparse
 import csv
 import gzip
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +32,7 @@ from assaywatch.lineage import (
 from assaywatch.metadata import read_column, read_titles
 from assaywatch.score import load_config
 from assaywatch.settings import Composition, Drift, Lineage
-from assaywatch.taxonomy import taxonomy_from_config
+from assaywatch.taxonomy import UnplacedTaxids, check_placed, taxonomy_from_config
 
 
 def read_calls_with_taxid(calls_path: Path, metadata: dict, taxid_sidecar: dict) -> dict[str, list[dict]]:
@@ -433,6 +433,19 @@ def main(argv: list[str] | None = None) -> int:
     # (3431483)". 775 of the 1,390 rows of the 2026-10-26 lineage report were this,
     # not missing names: 322 distinct taxids, every one with a species above it.
     taxonomy = taxonomy_from_config(cfg)
+    if taxonomy is not None:
+        # The same stop as the report (#94): a taxid the tree cannot place is not rolled up,
+        # so its row would sit in a lineage of its own with nothing said.
+        called = Counter(
+            r["taxid"] for rows in calls_by_assay.values() for r in rows if r["taxid"] is not None
+        )
+        try:
+            check_placed(
+                called, taxonomy, cache=Path(cfg["drift"]["scope_taxonomy"]), retrieved=args.retrieved
+            )
+        except UnplacedTaxids as stop:
+            print(stop.message("lineage-report"), file=sys.stderr, end="")
+            return 3
     if lineage_cfg.get("group_at_rank") == "species" and taxonomy is not None and taxonomy.rank:
         rolled = 0
         for rows in calls_by_assay.values():
