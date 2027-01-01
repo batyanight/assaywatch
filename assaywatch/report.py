@@ -31,6 +31,7 @@ import html
 import json
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -2669,6 +2670,24 @@ def read_figures(figures_dir: Path | None) -> dict[str, str]:
     return {p.name: p.read_text() for p in sorted(figures_dir.glob("*.svg"))}
 
 
+def called_taxids(calls: Iterable[Mapping[str, Any]], taxids: Mapping[str, int]) -> Counter[int]:
+    """Call rows per taxid, every row whatever its assay, window or date.
+
+    A row's taxid is read as `drift` reads it: by the record id as written, then by the
+    unversioned accession. A row with no taxid is left out. A merged-away taxid is counted
+    under the id the record carries; following the merge is the taxonomy's job.
+    """
+    counts: Counter[int] = Counter()
+    for row in calls:
+        rid = row["record_id"]
+        txid = taxids.get(rid)
+        if txid is None:
+            txid = taxids.get(strip_version(rid))
+        if txid is not None:
+            counts[txid] += 1
+    return counts
+
+
 def assessment_inputs(
     calls: list[dict[str, Any]],
     assays: dict[str, Assay],
@@ -2697,15 +2716,11 @@ def assessment_inputs(
     lineage_cfg = cfg.get("lineage", {})
     taxa_cache_path = lineage_cfg.get("taxa_cache")
     if taxa_cache_path:
-        from assaywatch.lineage import load_taxa_cache, read_taxid_backfill
-        from assaywatch.metadata import read_column
+        from assaywatch.lineage import load_taxa_cache, read_taxid_map
 
         taxa_cache_data = load_taxa_cache(taxa_cache_path)
         # Build accession -> taxid from the backfill sidecar + archive metadata.
-        taxid_map = read_taxid_backfill(lineage_cfg, retrieved)
-        taxid_map.update(
-            (acc, int(tx)) for acc, tx in read_column(retrieved, "taxid").items() if tx.isdigit()
-        )
+        taxid_map = read_taxid_map(lineage_cfg, retrieved)
         if not taxid_map:
             taxid_map = None
             taxa_cache_data = None
