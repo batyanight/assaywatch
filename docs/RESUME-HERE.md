@@ -1,13 +1,15 @@
 # Resume point
 
-Last updated: 2026-12-31, 4:13 PM (`origin/main` at `4ecff44`; v0.3.0 is the latest tag, `main` is 114 commits past it).
+Last updated: 2026-12-31, 7:44 PM (`origin/main` at `892f0bb`; v0.3.0 is the latest tag, `main` is 117 commits past it).
 
 ## Current state
 
-Done when: the weekly run scores the 2,806 tier-export sets in a separate tier, and the
-report labels them unreviewed (Batya, 2026-12-28).
+Done when: the weekly run scores every set of the current `tier-export.tsv` whose taxon is under
+the record cap, in a separate tier, and the report labels them unreviewed (Batya, 2026-12-31,
+home#636; it replaces the line of 2026-12-28, which named 2,806 sets).
 
-Nothing is in flight. `main` holds everything below, and no pull request is open.
+One pull request is open and waits on Batya: #88, the rebuilt taxonomy cache (#76). It changes a
+status a run reports, so it is hers to merge. `main` holds everything below.
 
 - The tier is built and labelled: `import-tier`, the `literature_mined` flag, the report label,
   `weekly_run.sh --tier`, `validate --tier registry|unreviewed`, and Crossref retries that count
@@ -34,11 +36,13 @@ Nothing is in flight. `main` holds everything below, and no pull request is open
 
 Open issues:
 
-- #76: are strain-level taxids counted with their species in the lineage baseline (malB)? It needs
-  a read-only sizing run over all assays and a spec before any code. Not a build ticket.
+- #76: the sizing run over all assays is posted there (2026-12-31). The rule already counts
+  strain-level taxids with their species. The taxonomy cache of 2026-11-06 lacked 283 of the
+  130,474 called taxids, and #88 rebuilds it. What a run does when a called taxid is missing
+  from the cache is decided (it stops and names them, home#635) and needs a spec before any code.
 - #66: a gene search misses records the primers match, so 537 sets on large taxa stay unscored.
   Settling the method waits on downloading the under-cap taxa, which gives more whole downloads to
-  test on.
+  test on. Those sets are outside the "Done when" line above and are a phase of their own.
 - #41: spec of the unreviewed tier. #28: spec, every routine run goes start to finish on the Air.
 - #37: indels in a binding site, parked.
 
