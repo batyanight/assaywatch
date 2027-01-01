@@ -51,7 +51,7 @@ from assaywatch.composition import (
 from assaywatch.drift import GraphRecord
 from assaywatch.metadata import read_column
 from assaywatch.subcluster import OTHER, UNPLACED, available_flank, flanked_region, window_shape
-from assaywatch.taxonomy import Taxonomy
+from assaywatch.taxonomy import Taxonomy, UnplacedTaxids
 
 _Placement = tuple[tuple[int, int], list[tuple[int, int]]]
 
@@ -604,27 +604,31 @@ def main(argv: list[str] | None = None) -> int:
         args.retrieved / ".references.json.gz",
         max_failures=int((cfg.get("composition") or {}).get("coverage_max_failures", 5)),
     )
-    if args.references == "prefetch":
-        asked = prefetch_references(
+    try:
+        if args.references == "prefetch":
+            asked = prefetch_references(
+                args.calls,
+                args.registry,
+                args.retrieved,
+                cfg,
+                reference_of=reference_of,
+                run_date=args.run_date,
+            )
+            print(f"{asked} spike batches looked up; cache warmed. Nothing else was built.")
+            return 0
+
+        run = build(
             args.calls,
             args.registry,
             args.retrieved,
             cfg,
-            reference_of=reference_of,
             run_date=args.run_date,
+            coverage=coverage,
+            reference_of=reference_of,
         )
-        print(f"{asked} spike batches looked up; cache warmed. Nothing else was built.")
-        return 0
-
-    run = build(
-        args.calls,
-        args.registry,
-        args.retrieved,
-        cfg,
-        run_date=args.run_date,
-        coverage=coverage,
-        reference_of=reference_of,
-    )
+    except UnplacedTaxids as stop:
+        print(stop.message("composition"), file=sys.stderr, end="")
+        return 3
     missed = sorted(getattr(reference_of, "misses", ()) or ())
     if missed:
         where = args.out / "references-missing.txt"

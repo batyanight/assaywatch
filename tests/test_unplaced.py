@@ -155,9 +155,13 @@ def test_unknown_attribute_and_warning_are_gone():
 # --- end to end (fix round on #105) ----------------------------------------------------------
 
 
-def test_the_report_command_stops_on_a_taxid_the_cache_lacks(tmp_path, capsys):
-    """Done-when 1, unstubbed: the real config, the golden fixture calls and archives, and a
-    copy of the shipped cache lacking one called taxid's parent link."""
+def broken_run(tmp_path):
+    """The golden fixture calls and archives, the real config, and a copy of the shipped cache
+    lacking one called taxid's parent link.
+
+    Returns (calls, registry, retrieved, config, victim, call rows of the victim). Shared with
+    tests/test_stages_stop.py, which runs every other assessing stage on it (#99).
+    """
     import sys
 
     import yaml
@@ -203,12 +207,17 @@ def test_the_report_command_stops_on_a_taxid_the_cache_lacks(tmp_path, capsys):
     assert cfg["lineage"]["taxa_cache"]
     config = tmp_path / "config.yaml"
     config.write_text(yaml.safe_dump(cfg))
+    return calls_path, FIXTURES / "registry", retrieved, config, victim, rows_per_taxid[victim]
 
+
+def test_the_report_command_stops_on_a_taxid_the_cache_lacks(tmp_path, capsys):
+    """Done-when 1, unstubbed."""
+    calls_path, registry, retrieved, config, victim, n_rows = broken_run(tmp_path)
     out = tmp_path / "out"
     code = main(
         [
             str(calls_path),
-            "--registry", str(FIXTURES / "registry"),
+            "--registry", str(registry),
             "--retrieved", str(retrieved),
             "--out", str(out),
             "--config", str(config),
@@ -217,6 +226,6 @@ def test_the_report_command_stops_on_a_taxid_the_cache_lacks(tmp_path, capsys):
     )  # fmt: skip
     err = capsys.readouterr().err
     assert code == 3
-    assert f"{victim} ({rows_per_taxid[victim]} call rows)" in err
+    assert f"{victim} ({n_rows} call rows)" in err
     assert "assaywatch taxonomy-topup" in err
     assert not (out / "report.md").exists()

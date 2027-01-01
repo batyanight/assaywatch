@@ -999,7 +999,15 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = load_config(args.config)
     statuses = [s.strip() for s in args.statuses.split(",") if s.strip()]
-    md, tsv, results = build(args.calls, args.registry, args.retrieved, cfg, statuses, run_date=args.run_date)
+    from assaywatch.taxonomy import UnplacedTaxids
+
+    try:
+        md, tsv, results = build(
+            args.calls, args.registry, args.retrieved, cfg, statuses, run_date=args.run_date
+        )
+    except UnplacedTaxids as stop:
+        print(stop.message("sitedrift"), file=sys.stderr, end="")
+        return 3
     args.out.mkdir(parents=True, exist_ok=True)
     atomic.write_text(args.out / "site-drift.md", md)
     atomic.write_text(args.out / "site-drift.tsv", tsv)
