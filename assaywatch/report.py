@@ -2767,7 +2767,7 @@ def assessment_inputs(
     # declares a scope. Unset, taxonomy_from_config returns None.
     from assaywatch.taxonomy import taxonomy_from_config
 
-    taxonomy = taxonomy_from_config(cfg)
+    taxonomy = taxonomy_from_config(cfg, retrieved)
     if taxonomy is not None and taxid_map is not None:
         # Every status rests on the tree placing every called taxid (#94): stop before any
         # is assessed rather than let a gap move one with only a warning.

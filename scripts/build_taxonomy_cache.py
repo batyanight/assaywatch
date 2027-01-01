@@ -28,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from assaywatch import ncbi, registry  # noqa: E402
+from assaywatch import ncbi, registry, taxonomy_topup  # noqa: E402
 from assaywatch.credentials import contact_email  # noqa: E402
 
 BATCH = 200
@@ -63,18 +63,8 @@ def registry_taxids(registry_dir: Path) -> set[int]:
 def _resolve_merges(
     wanted: list[int], records: dict[int, ncbi.TaxonRecord], transport: ncbi.Transport
 ) -> tuple[dict[int, int], list[int]]:
-    """({old taxid: new taxid}, [deleted taxids]) for the requested taxids.
-
-    A merged id that the efetch reply answers is keyed to the record under its new id
-    (`AkaTaxIds`), so it counts as resolved but has no parent link of its own; its merge
-    is read off the record. An id the reply does not answer is asked about with
-    `-format docsum`, and one that is not merged there either is missing.
-    """
-    merged = {t: records[t].taxid for t in wanted if t in records and t in records[t].aka_taxids}
-    unresolved = [t for t in wanted if t not in records]
-    merged.update(ncbi.merged_taxids(unresolved, transport, batch=BATCH))
-    missing = sorted(t for t in unresolved if t not in merged)
-    return merged, missing
+    """({old taxid: new taxid}, [deleted taxids]); the reading is assaywatch.taxonomy_topup's (#90, #100)."""
+    return taxonomy_topup._resolve_merges(wanted, records, transport, BATCH)
 
 
 def main(argv: list[str] | None = None) -> int:

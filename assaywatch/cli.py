@@ -32,6 +32,10 @@ STAGES: dict[str, tuple[str, str]] = {
         "find the NCBI key and, with --check, ask NCBI whether it works",
     ),
     "retrieve": ("assaywatch.retrieve", "fetch and archive a target's GenBank records, incrementally"),
+    "taxonomy-topup": (
+        "assaywatch.taxonomy_topup",
+        "place the called taxids the taxonomy cache lacks, into a gitignored top-up",
+    ),
     "screen": ("assaywatch.screen", "screen assays against a FASTA: one call per (assay, record)"),
     "windows": ("assaywatch.windows", "cut archives down to the windows around screened sites"),
     "scope-check": ("assaywatch.scope_check", "the release scope verification: flags to read"),

@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     cfg = load_config(args.config)
-    taxonomy = taxonomy_from_config(cfg)
+    taxonomy = taxonomy_from_config(cfg, args.retrieved)
     scope_map = _build_scope_map(args.registry) or {}
     entries = {a.id: a for a in map(registry.load_one, registry.files(args.registry))}
     renamed, removed = rename_map(args.renames)

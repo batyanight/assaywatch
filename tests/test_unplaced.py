@@ -155,9 +155,9 @@ def test_unknown_attribute_and_warning_are_gone():
 # --- end to end (fix round on #105) ----------------------------------------------------------
 
 
-def broken_run(tmp_path):
+def broken_run(tmp_path, victim=None):
     """The golden fixture calls and archives, the real config, and a copy of the shipped cache
-    lacking one called taxid's parent link.
+    lacking one called taxid's parent link (`victim`, else the first that has one).
 
     Returns (calls, registry, retrieved, config, victim, call rows of the victim). Shared with
     tests/test_stages_stop.py, which runs every other assessing stage on it (#99).
@@ -197,7 +197,9 @@ def broken_run(tmp_path):
     cache = tmp_path / "cache.json.gz"
     with gzip.open(ROOT / "docs" / "taxonomy-cache.json.gz", "rt") as fh:
         data = json.load(fh)
-    victim = next(t for t in sorted(rows_per_taxid) if t in data["parent"] and t not in data["merged"])
+    victim = victim or next(
+        t for t in sorted(rows_per_taxid) if t in data["parent"] and t not in data["merged"]
+    )
     del data["parent"][victim]
     with gzip.open(cache, "wt") as fh:
         json.dump(data, fh)
