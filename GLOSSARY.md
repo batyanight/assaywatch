@@ -182,11 +182,11 @@ word for a concept.
 
 **taxonomy cache** — `docs/taxonomy-cache.json.gz` (`drift.scope_taxonomy`): NCBI's tree as parent links, ranks, names, merged taxids and the taxids NCBI has no record of (`missing`), built by `scripts/build_taxonomy_cache.py` and changed only by pull request (`taxonomy.py`).
 
-**taxonomy top-up** — the small NCBI lookup, kept as gitignored run state beside the archives, that fills taxids the taxonomy cache lacks, so a routine run places new taxids unattended; it never re-places a node the cache holds (assaywatch#94; built in #99 and #100).
+**taxonomy top-up** — the small NCBI lookup, kept as gitignored run state beside the archives, that fills taxids the taxonomy cache lacks, so a routine run places new taxids unattended; it never re-places a node the cache holds (assaywatch#94; built in #100).
 
 **called taxid** — the taxid of any call row, whatever its assay, window or date, read from the same taxid map the assessing stages use. A row with no taxid is outside it (`report.called_taxids`).
 
-**placed / unplaced taxid** — a called taxid is placed when its current id (merges followed) has a parent link in the tree. An unplaced one is not rolled up to its species and matches `scope_taxids` and `exclusivity_taxids` only as itself, so `assaywatch report` stops with exit 3 and names it (`taxonomy.check_placed`, `UnplacedTaxids`).
+**placed taxid / unplaced taxid** — a called taxid is placed when its current id (merges followed) has a parent link in the tree. An unplaced one is not rolled up to its species and matches `scope_taxids` and `exclusivity_taxids` only as itself, so `assaywatch report` stops with exit 3 and names it (`taxonomy.check_placed`, `UnplacedTaxids`).
 
 **assembly (`asm` group)** — a retrieval group of sampled bacterial genome assemblies (`assemblies.taxa`, `per_year`) cut down to the loci the oligos could build an amplicon in, used where gene-level deposits stopped (`assemblies.py`).
 

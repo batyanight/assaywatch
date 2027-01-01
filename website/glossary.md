@@ -8,7 +8,7 @@
     [`GLOSSARY.md`](https://github.com/batyanight/assaywatch/blob/main/GLOSSARY.md)
     propagate here.
     Terms are cross-linked: the first mention of another defined term in a
-    definition links to it (184 links).
+    definition links to it (183 links).
     `status` is defined by more than one entry and so
     deliberately not linked.
 
@@ -194,11 +194,11 @@ word for a concept.
 
 **taxonomy cache**{: #term-taxonomy-cache } — `docs/taxonomy-cache.json.gz` (`drift.scope_taxonomy`): NCBI's tree as parent links, ranks, names, merged taxids and the taxids NCBI has no record of (`missing`), built by `scripts/build_taxonomy_cache.py` and changed only by pull request (`taxonomy.py`).
 
-**taxonomy top-up**{: #term-taxonomy-top-up } — the small NCBI lookup, kept as gitignored run state beside the archives, that fills taxids the [taxonomy cache](#term-taxonomy-cache) lacks, so a routine run places new taxids unattended; it never re-places a node the cache holds (assaywatch#94; built in #99 and #100).
+**taxonomy top-up**{: #term-taxonomy-top-up } — the small NCBI lookup, kept as gitignored run state beside the archives, that fills taxids the [taxonomy cache](#term-taxonomy-cache) lacks, so a routine run places new taxids unattended; it never re-places a node the cache holds (assaywatch#94; built in #100).
 
 **called taxid**{: #term-called-taxid } — the taxid of any [call](#term-call) row, whatever its [assay](#term-assay), window or date, read from the same taxid map the assessing stages use. A row with no taxid is outside it (`report.called_taxids`).
 
-**placed / unplaced taxid**{: #term-placed-unplaced-taxid } — a [called taxid](#term-called-taxid) is placed when its current id (merges followed) has a parent link in the tree. An unplaced one is not rolled up to its species and matches `scope_taxids` and `exclusivity_taxids` only as itself, so `assaywatch report` stops with exit 3 and names it (`taxonomy.check_placed`, `UnplacedTaxids`).
+**placed taxid / unplaced taxid**{: #term-placed-taxid-unplaced-taxid } — a [called taxid](#term-called-taxid) is placed when its current id (merges followed) has a parent link in the tree. An unplaced one is not rolled up to its species and matches `scope_taxids` and `exclusivity_taxids` only as itself, so `assaywatch report` stops with exit 3 and names it (`taxonomy.check_placed`, `UnplacedTaxids`).
 
 **assembly (`asm` group)**{: #term-assembly } — a [retrieval group](#term-retrieval-group) of sampled bacterial genome assemblies (`assemblies.taxa`, `per_year`) cut down to the loci the oligos could build an [amplicon](#term-amplicon) in, used where gene-level deposits stopped (`assemblies.py`).
 
@@ -220,7 +220,7 @@ word for a concept.
 
 **failure reason**{: #term-failure-reason } — the [calls table](#term-calls-table)'s `reason` on a `fail` row, a failure with no position for the mismatch chart to draw; counted one per record (`site.failure_reasons`). A blank `reason` is a [penalty](#term-penalty) over budget, which the chart does draw.
 
-**diverged stratum**{: #term-diverged-stratum } — in the composition [panel](#term-panel), the records whose primers both landed past the mismatch budget: they have no [amplicon](#term-amplicon) and so no [composition window](#term-composition-window), and are drawn and counted as a [lineage](#term-lineage) of their own rather than [placed](#term-placed-unplaced-taxid) by guesswork (`composition.DIVERGED`). Under `drift.count_diverged_as_fail` they are in the denominator, which is why the panel must show them.
+**diverged stratum**{: #term-diverged-stratum } — in the composition [panel](#term-panel), the records whose primers both landed past the mismatch budget: they have no [amplicon](#term-amplicon) and so no [composition window](#term-composition-window), and are drawn and counted as a [lineage](#term-lineage) of their own rather than placed by guesswork (`composition.DIVERGED`). Under `drift.count_diverged_as_fail` they are in the denominator, which is why the panel must show them.
 
 **split run**{: #term-split-run } — one run date run in two halves: the Air runs everything except `composition`, `lineage_analysis` and `report` (`--omit-from composition`), the Mac runs those three from copies of the Air's archives and results. Until the report exists, a launch with no `run_date` is refused a new date unless given `new_run=1` (`timing.unfinished_run`, `docs/running-the-pipeline.md`).
 

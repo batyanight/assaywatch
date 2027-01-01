@@ -31,9 +31,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-# The taxonomy top-up's file name in the retrieved directory. Only named here, for the
-# stop message; the top-up stage (#94) owns the file.
-_TOPUP_NAME = ".taxonomy.topup.json.gz"
+# The taxonomy top-up's file name in the retrieved directory (gitignored run state).
+TOPUP_NAME = ".taxonomy.topup.json.gz"
 _MAX_LISTED = 20  # taxids printed per group in the stop message
 
 
@@ -196,4 +195,4 @@ def check_placed(called: Mapping[int, int], taxonomy: Taxonomy, *, cache: Path, 
     unplaced = [
         Unplaced(t, n, t in taxonomy.deleted) for t, n in sorted(rows.items(), key=lambda kv: (-kv[1], kv[0]))
     ]
-    raise UnplacedTaxids(unplaced, cache, retrieved / _TOPUP_NAME, retrieved)
+    raise UnplacedTaxids(unplaced, cache, retrieved / TOPUP_NAME, retrieved)

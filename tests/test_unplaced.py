@@ -150,3 +150,73 @@ def test_unknown_attribute_and_warning_are_gone():
     assert not hasattr(_tree(), "unknown")
     src = (ROOT / "assaywatch" / "report.py").read_text()
     assert "matched exactly" not in src
+
+
+# --- end to end (fix round on #105) ----------------------------------------------------------
+
+
+def test_the_report_command_stops_on_a_taxid_the_cache_lacks(tmp_path, capsys):
+    """Done-when 1, unstubbed: the real config, the golden fixture calls and archives, and a
+    copy of the shipped cache lacking one called taxid's parent link."""
+    import sys
+
+    import yaml
+
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_report_golden import FIXTURES, _inputs
+
+    calls_path, retrieved = _inputs(tmp_path)
+
+    # Give every archive record its group's taxid (the fixture leaves the column empty).
+    for meta in sorted(retrieved.rglob("*.meta.tsv.gz")):
+        taxid = meta.parent.name
+        with gzip.open(meta, "rt") as fh:
+            lines = fh.read().splitlines()
+        with gzip.open(meta, "wt") as fh:
+            fh.write(lines[0] + "\n")
+            fh.writelines(f"{ln.rstrip(chr(9))}\t{taxid}\n" for ln in lines[1:])
+
+    # Call rows per taxid, counted from the files alone: accession -> taxid from the archives,
+    # then one count per calls row.
+    acc_taxid: dict[str, str] = {}
+    for meta in sorted(retrieved.rglob("*.meta.tsv.gz")):
+        with gzip.open(meta, "rt") as fh:
+            next(fh)
+            for ln in fh:
+                cells = ln.rstrip("\n").split("\t")
+                acc_taxid[cells[1]] = cells[-1]
+    rows_per_taxid: dict[str, int] = {}
+    for ln in calls_path.read_text().splitlines()[1:]:
+        acc = ln.split("\t")[1].split(".")[0]
+        rows_per_taxid[acc_taxid[acc]] = rows_per_taxid.get(acc_taxid[acc], 0) + 1
+
+    cache = tmp_path / "cache.json.gz"
+    with gzip.open(ROOT / "docs" / "taxonomy-cache.json.gz", "rt") as fh:
+        data = json.load(fh)
+    victim = next(t for t in sorted(rows_per_taxid) if t in data["parent"] and t not in data["merged"])
+    del data["parent"][victim]
+    with gzip.open(cache, "wt") as fh:
+        json.dump(data, fh)
+
+    cfg = yaml.safe_load((ROOT / "config.yaml").read_text())
+    cfg["drift"]["scope_taxonomy"] = str(cache)
+    assert cfg["lineage"]["taxa_cache"]
+    config = tmp_path / "config.yaml"
+    config.write_text(yaml.safe_dump(cfg))
+
+    out = tmp_path / "out"
+    code = main(
+        [
+            str(calls_path),
+            "--registry", str(FIXTURES / "registry"),
+            "--retrieved", str(retrieved),
+            "--out", str(out),
+            "--config", str(config),
+            "--run-date", "2026-11-01",
+        ]
+    )  # fmt: skip
+    err = capsys.readouterr().err
+    assert code == 3
+    assert f"{victim} ({rows_per_taxid[victim]} call rows)" in err
+    assert "assaywatch taxonomy-topup" in err
+    assert not (out / "report.md").exists()
