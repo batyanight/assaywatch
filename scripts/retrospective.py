@@ -469,7 +469,7 @@ def load_evidence(
         wanted = title_assays(lcfg)
         titles = read_titles(retrieved, {r["record_id"] for a in wanted for r in by_assay.get(a, [])})
 
-    taxonomy = taxonomy_from_config(cfg) if cfg else None
+    taxonomy = taxonomy_from_config(cfg, retrieved) if cfg else None
     if taxonomy is not None and taxids is not None:
         # Every status rests on the tree placing every called taxid (#94), as in the report.
         check_placed(

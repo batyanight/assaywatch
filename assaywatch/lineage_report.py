@@ -382,7 +382,9 @@ def main(argv: list[str] | None = None) -> int:
     # config.yaml and read nowhere while two modules hardcoded it.
     taxa_cache_path = lineage_cfg.get("taxa_cache")
     taxa_cache = (
-        name_lineages_from_taxonomy(load_taxa_cache(taxa_cache_path), taxonomy_from_config(cfg))
+        name_lineages_from_taxonomy(
+            load_taxa_cache(taxa_cache_path), taxonomy_from_config(cfg, args.retrieved)
+        )
         if taxa_cache_path
         else {}
     )
@@ -432,7 +434,7 @@ def main(argv: list[str] | None = None) -> int:
     # `taxid_10244` while report.md called the same lineage "Orthopoxvirus monkeypox
     # (3431483)". 775 of the 1,390 rows of the 2026-10-26 lineage report were this,
     # not missing names: 322 distinct taxids, every one with a species above it.
-    taxonomy = taxonomy_from_config(cfg)
+    taxonomy = taxonomy_from_config(cfg, args.retrieved)
     if taxonomy is not None:
         # The same stop as the report (#94): a taxid the tree cannot place is not rolled up,
         # so its row would sit in a lineage of its own with nothing said.

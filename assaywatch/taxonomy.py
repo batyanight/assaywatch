@@ -105,22 +105,46 @@ class Taxonomy:
         return any(self.name.get(t, "").startswith("unclassified ") for t in self._path_up(taxid))
 
 
-def load_taxonomy(path: Path | str) -> Taxonomy:
-    """Read the cache written by scripts/build_taxonomy_cache.py."""
+def _read(path: Path | str) -> dict:
     with gzip.open(path, "rt") as fh:
-        data = json.load(fh)
+        return json.load(fh)
+
+
+def load_taxonomy(path: Path | str, topup: Path | str | None = None) -> Taxonomy:
+    """Read the cache written by scripts/build_taxonomy_cache.py, then its top-up if one exists.
+
+    The top-up fills gaps only: a node the cache holds keeps the cache's parent, rank and
+    name, and a merge the cache records keeps the cache's target. A taxid the top-up places
+    is no longer listed as deleted, even when the cache's `missing` list names it.
+    """
+    data = _read(path)
     parent = {int(k): int(v) for k, v in data["parent"].items()}
     merged = {int(k): int(v) for k, v in data["merged"].items()}
     rank = {int(k): v for k, v in data.get("rank", {}).items()}
     name = {int(k): v for k, v in data.get("name", {}).items()}
-    return Taxonomy(parent, merged, rank, name, deleted=(int(t) for t in data.get("missing", [])))
+    deleted = {int(t) for t in data.get("missing", [])}
+    if topup is not None and Path(topup).exists():
+        extra = _read(topup)
+        for k, v in extra.get("parent", {}).items():
+            parent.setdefault(int(k), int(v))
+        for k, v in extra.get("merged", {}).items():
+            merged.setdefault(int(k), int(v))
+        for k, v in extra.get("rank", {}).items():
+            rank.setdefault(int(k), v)
+        for k, v in extra.get("name", {}).items():
+            name.setdefault(int(k), v)
+        deleted |= {int(t) for t in extra.get("missing", [])}
+    tree = Taxonomy(parent, merged, rank, name)
+    tree.deleted = frozenset(t for t in deleted if not tree.holds(t))
+    return tree
 
 
-def taxonomy_from_config(cfg: dict) -> Taxonomy | None:
+def taxonomy_from_config(cfg: dict, retrieved: Path | None = None) -> Taxonomy | None:
     """The cache named by ``drift.scope_taxonomy``, or None when no path is set.
 
     A path that is set but missing is an error, not a quiet fall back to exact
-    matching: exact matching is the bug this module exists to fix.
+    matching: exact matching is the bug this module exists to fix. With `retrieved`,
+    the top-up in that directory (TOPUP_NAME) is read too when it exists.
     """
     path = (cfg.get("drift") or {}).get("scope_taxonomy")
     if not path:
@@ -130,7 +154,7 @@ def taxonomy_from_config(cfg: dict) -> Taxonomy | None:
             f"drift.scope_taxonomy is {path!r} but the file is missing; "
             "build it with `python scripts/build_taxonomy_cache.py`"
         )
-    return load_taxonomy(path)
+    return load_taxonomy(path, None if retrieved is None else Path(retrieved) / TOPUP_NAME)
 
 
 @dataclass(frozen=True)

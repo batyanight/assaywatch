@@ -183,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"could not count: {exc}", file=sys.stderr)
             return None
 
-    taxonomy = taxonomy_from_config(cfg)
+    taxonomy = taxonomy_from_config(cfg, args.retrieved)
     try:
         status = statuses(args.calls, args.registry, args.retrieved, cfg)
     except UnplacedTaxids as stop:

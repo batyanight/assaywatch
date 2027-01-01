@@ -97,3 +97,6 @@ local/
 # LitWatch tier import: drafts to review, and its run output.
 local/tier/
 results-tier/
+
+# The taxonomy top-up (assaywatch taxonomy-topup): run state in whichever retrieved directory.
+.taxonomy.topup.json.gz
