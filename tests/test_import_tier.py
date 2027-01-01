@@ -152,15 +152,48 @@ def test_a_symlink_into_registry_is_refused(tmp_path):
         import_tier.main([str(src), "--out", str(link / "new"), "--email", "x@example.org"])
 
 
-def test_a_row_the_schema_rejects_is_counted_and_no_sequence_is_printed(tmp_path, capsys):
+def test_a_row_the_schema_rejects_is_invalid_not_incomplete_and_no_sequence_is_printed(tmp_path, capsys):
     bad = [*GOOD]
     bad[1] = "ACGTQQQQACGTQQQQACGT"
     counts = import_tier.import_tier(
         tsv(tmp_path, bad), tmp_path / "t", email="x@example.org", get=Crossref()
     )
-    assert counts.incomplete == 1 and counts.written == 0
+    assert counts.invalid == 1 and counts.incomplete == 0 and counts.written == 0
+    assert "invalid 1" in counts.line()
     seen = capsys.readouterr()
-    assert "QQQQ" not in seen.out + seen.err and "row 1" in seen.err
+    assert "QQQQ" not in seen.out + seen.err and "ACGTQQ" not in seen.err
+    assert "row 1" in seen.err and "oligos.forward" in seen.err
+
+
+def test_an_inosine_reverse_primer_is_written_as_n_with_the_note(tmp_path, capsys):
+    ino = [*GOOD]
+    ino[2] = "TGCATGCAIGCATGCATGCA"  # inosine at position 9
+    out = tmp_path / "t"
+    counts = import_tier.import_tier(tsv(tmp_path, ino), out, email="x@example.org", get=Crossref())
+    assert counts.written == 1 and counts.invalid == 0 and counts.incomplete == 0
+    assay = registry.load_one(next(out.glob("*.yaml")))  # validates
+    assert assay.oligos.reverse.seq == "TGCATGCANGCATGCATGCA"
+    assert assay.oligos.reverse.seq_as_written == "TGCATGCAIGCATGCATGCA"
+    assert assay.oligos.forward.seq_as_written is None
+    note = assay.needs_review[0].note
+    assert "inosine" in note and "reverse position 9" in note
+    seen = capsys.readouterr()
+    assert "TGCATGCA" not in seen.out + seen.err
+
+
+def test_inosine_in_forward_and_probe_is_noted_and_a_rerun_finds_the_set(tmp_path):
+    row = [*PROBED]
+    row[1] = "IACCGGTTAACCGGTTAACC"
+    row[3] = "ACGTTGCAACGTTGCAACIT"
+    out = tmp_path / "t"
+    src = tsv(tmp_path, row)
+    import_tier.import_tier(src, out, email="x@example.org", get=Crossref())
+    assay = registry.load_one(next(out.glob("*.yaml")))
+    assert assay.oligos.forward.seq.startswith("NACC") and assay.oligos.probe.seq.endswith("CNT")
+    note = assay.needs_review[0].note
+    assert "forward position 1" in note and "probe position 19" in note
+    again = import_tier.import_tier(src, out, email="x@example.org", get=Crossref())
+    assert again.existing == 1 and again.written == 0
 
 
 # --- transient Crossref failures (#48) ---
