@@ -31,11 +31,11 @@ def test_merges_are_followed_on_both_sides():
     assert tx.within(11232, scope)  # an old record carrying the merged taxid
 
 
-def test_an_unknown_taxid_matches_only_itself_and_is_recorded():
+def test_an_unplaced_taxid_matches_only_itself():
     tx = Taxonomy(PARENT, MERGED)
     assert tx.within(555, {555})
     assert not tx.within(555, {3052342})
-    assert tx.unknown == {555}
+    assert not tx.holds(555)
 
 
 def test_round_trip_and_config(tmp_path):

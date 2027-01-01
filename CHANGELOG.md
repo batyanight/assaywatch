@@ -11,6 +11,8 @@ because none of them can be recomputed without the archives.
 
 ## Unreleased
 
+- **`assaywatch report` stops with exit 3 before assessing any status when a called taxid is not in the taxonomy cache (#98, spec #94).** The message names each unplaced taxid with its call-row count (20 at most, then "and N more"), lists taxids NCBI has no record of apart, and names the `taxonomy-topup` command. Before, such a taxid was matched only as itself and a status could move with a standard-error warning to say so (#76). The warning and `Taxonomy.unknown` are gone. With every called taxid placed the report is byte-identical. `taxonomy-topup` itself is #100 and not yet built.
+
 - **`scripts/build_taxonomy_cache.py` now records a merge for a requested taxid that NCBI
   returns under a new taxid (#90).** Before, such an id counted as resolved but got no
   parent link and no merge, so `Taxonomy.canonical` returned it unchanged. The committed

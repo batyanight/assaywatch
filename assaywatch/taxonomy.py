@@ -26,7 +26,15 @@ from __future__ import annotations
 
 import gzip
 import json
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
+
+# The taxonomy top-up's file name in the retrieved directory. Only named here, for the
+# stop message; the top-up stage (#94) owns the file.
+_TOPUP_NAME = ".taxonomy.topup.json.gz"
+_MAX_LISTED = 20  # taxids printed per group in the stop message
 
 
 class Taxonomy:
@@ -36,13 +44,14 @@ class Taxonomy:
         merged: dict[int, int],
         rank: dict[int, str] | None = None,
         name: dict[int, str] | None = None,
+        deleted: Iterable[int] = (),
     ) -> None:
         self.parent = parent
         self.merged = merged
         self.rank = rank or {}  # absent = "no rank"
         self.name = name or {}
         self._ancestors: dict[int, frozenset[int]] = {}
-        self.unknown: set[int] = set()  # taxids asked about that the cache does not hold
+        self.deleted: frozenset[int] = frozenset(deleted)  # the files' `missing` lists
 
     def canonical(self, taxid: int) -> int:
         """Follow merges to the taxid NCBI uses now."""
@@ -52,14 +61,16 @@ class Taxonomy:
             taxid = self.merged[taxid]
         return taxid
 
+    def holds(self, taxid: int) -> bool:
+        """True if the canonical taxid has a parent link, i.e. the tree can place it."""
+        return self.canonical(taxid) in self.parent
+
     def ancestors(self, taxid: int) -> frozenset[int]:
         """The taxid itself (canonical) and every ancestor up to the root."""
         taxid = self.canonical(taxid)
         got = self._ancestors.get(taxid)
         if got is not None:
             return got
-        if taxid not in self.parent:
-            self.unknown.add(taxid)
         chain, t = [], taxid
         while t not in self._ancestors and t not in chain:
             chain.append(t)
@@ -103,7 +114,7 @@ def load_taxonomy(path: Path | str) -> Taxonomy:
     merged = {int(k): int(v) for k, v in data["merged"].items()}
     rank = {int(k): v for k, v in data.get("rank", {}).items()}
     name = {int(k): v for k, v in data.get("name", {}).items()}
-    return Taxonomy(parent, merged, rank, name)
+    return Taxonomy(parent, merged, rank, name, deleted=(int(t) for t in data.get("missing", [])))
 
 
 def taxonomy_from_config(cfg: dict) -> Taxonomy | None:
@@ -121,3 +132,68 @@ def taxonomy_from_config(cfg: dict) -> Taxonomy | None:
             "build it with `python scripts/build_taxonomy_cache.py`"
         )
     return load_taxonomy(path)
+
+
+@dataclass(frozen=True)
+class Unplaced:
+    taxid: int  # the current (canonical) id
+    call_rows: int  # call rows carrying it or a taxid merged into it
+    deleted: bool  # NCBI has no record of it
+
+
+class UnplacedTaxids(Exception):
+    """Called taxids the taxonomy cache (with its top-up) cannot place."""
+
+    def __init__(self, unplaced: Iterable[Unplaced], cache: Path, topup: Path, retrieved: Path) -> None:
+        self.unplaced = tuple(unplaced)
+        self.cache = cache
+        self.topup = topup
+        self.retrieved = retrieved
+        super().__init__(f"{len(self.unplaced)} called taxids are not placed")
+
+    @staticmethod
+    def _group(rows: list[Unplaced], label: str) -> str:
+        if not rows:
+            return ""
+        shown = [
+            f"{u.taxid} ({u.call_rows} call rows)" if i == 0 else f"{u.taxid} ({u.call_rows})"
+            for i, u in enumerate(rows[:_MAX_LISTED])
+        ]
+        if len(rows) > _MAX_LISTED:
+            shown.append(f"... and {len(rows) - _MAX_LISTED} more")
+        return f"  {label} ({len(rows)}): " + ", ".join(shown) + "\n"
+
+    def message(self, stage: str) -> str:
+        fetch = [u for u in self.unplaced if not u.deleted]
+        gone = [u for u in self.unplaced if u.deleted]
+        return (
+            f"{stage}: stopped before assessing any status: {len(self.unplaced)} called taxids are "
+            f"not in the taxonomy cache ({self.cache}) or its top-up ({self.topup}). A taxid the "
+            "tree cannot place is not rolled up to its species and matches scope_taxids and "
+            "exclusivity_taxids only as itself, so statuses would move with nothing said "
+            "(assaywatch#76).\n"
+            + self._group(fetch, "not yet fetched")
+            + self._group(gone, "NCBI has no record of")
+            + "To place the ones not yet fetched: assaywatch taxonomy-topup --retrieved "
+            f"{self.retrieved} --registry REGISTRY --email ADDRESS (--dry-run lists them all), "
+            "then rerun this stage.\n"
+            "In a pipeline run, resume with --config run_date=DATE.\n"
+        )
+
+
+def check_placed(called: Mapping[int, int], taxonomy: Taxonomy, *, cache: Path, retrieved: Path) -> None:
+    """Raise UnplacedTaxids when a called taxid has no place in the tree.
+
+    `called` is call rows per taxid. A merged-away taxid is counted under its current id,
+    so one current id shows one figure.
+    """
+    rows: Counter[int] = Counter()
+    for taxid, n in called.items():
+        if not taxonomy.holds(taxid):
+            rows[taxonomy.canonical(taxid)] += n
+    if not rows:
+        return
+    unplaced = [
+        Unplaced(t, n, t in taxonomy.deleted) for t, n in sorted(rows.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+    raise UnplacedTaxids(unplaced, cache, retrieved / _TOPUP_NAME, retrieved)
