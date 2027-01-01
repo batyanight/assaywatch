@@ -280,7 +280,7 @@ def registry_status_line(drifts: dict[str, AssayDrift], assays: dict[str, Assay]
     return text
 
 
-def topup_line(results_dir: Path, run_date: str) -> str:
+def _topup_line(results_dir: Path, run_date: str) -> str:
     """How many taxids the taxonomy top-up placed, read from the run's record (#101, spec #94).
 
     `results/DATE/taxonomy-topup.json` is written by the pipeline's `taxonomy_topup` rule. Its
@@ -924,8 +924,8 @@ class ReportModel:
     # the run actually applied. Defaulted, so a ReportModel built in a test
     # without a config still renders.
     lineage_adjustment: str = "Holm"
-    #: The taxonomy top-up's count, from the run record; empty without one (`topup_line`).
-    topup_line: str = ""
+    #: The taxonomy top-up's count, from the run record; empty without one (`_topup_line`).
+    _topup_line: str = ""
     #: The collection-year lens: one row per assay with asm records, empty otherwise.
     collection_lens: list[LensRow] = field(default_factory=list)
     #: Assays whose per-year graph moved because the lineage mix did (`mix_rows`).
@@ -1761,7 +1761,7 @@ def build_model(
         registry_line=registry_status_line(drifts, assays),
         confidence_line=flag_confidence_line(grouped),
         freshness_line=freshness_line(results_dir, run_date) if results_dir else "",
-        topup_line=topup_line(results_dir, run_date) if results_dir else "",
+        _topup_line=_topup_line(results_dir, run_date) if results_dir else "",
         timing=timing_lines(results_dir, run_date) if results_dir else [],
         window_months=window,
         widened=sum(1 for a in drifts.values() if a.window_months > window),
@@ -1936,8 +1936,8 @@ def markdown_from(m: ReportModel, assays: dict[str, Assay], cfg: dict[str, Any] 
         out += [m.confidence_line, ""]
     if m.freshness_line:
         out += [m.freshness_line, ""]
-    if m.topup_line:
-        out += [m.topup_line, ""]
+    if m._topup_line:
+        out += [m._topup_line, ""]
     if m.n_assays:
         out += [
             f"Recent window: {m.window_months} months"
@@ -2376,7 +2376,7 @@ def html_from(m: ReportModel, figures: dict[str, str] | None = None) -> str:
         f"<h1>AssayWatch report{tier_suffix}</h1><p class='muted'>{e(m.run_date)}</p>",
         f"<p class='lead'>{e(m.registry_line)}</p>",
         (f"<p class='muted'>{e(m.freshness_line)}</p>" if m.freshness_line else ""),
-        (f"<p class='muted'>{e(m.topup_line)}</p>" if m.topup_line else ""),
+        (f"<p class='muted'>{e(m._topup_line)}</p>" if m._topup_line else ""),
         "<p class='lead'>Detected means predicted to amplify. The denominator is evaluable "
         "records only: both primers landed in the right orientation and size range. Records "
         "with no amplicon, or too many undetermined bases to judge, are excluded and counted "

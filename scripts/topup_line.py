@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 
-def line(results: Path) -> str:
+def _line(results: Path) -> str:
     records = sorted(results.glob("????-??-??*/taxonomy-topup.json"))
     if not records:
         return f"taxonomy top-up: no run record under {results}"
@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) != 1:
         print("usage: topup_line.py RESULTS_DIR", file=sys.stderr)
         return 2
-    print(line(Path(args[0])))
+    print(_line(Path(args[0])))
     return 0
 
 
