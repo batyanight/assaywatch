@@ -11,6 +11,7 @@ because none of them can be recomputed without the archives.
 
 ## Unreleased
 
+- **`scripts/build_taxonomy_cache.py` now records a merge for a requested taxid whose fetched record carries a different current taxid (#90).** Before, such an id counted as resolved, got no parent link and no merge, so `Taxonomy.canonical` returned it unchanged. The committed `docs/taxonomy-cache.json.gz` is not rebuilt and holds `merged: {}`; no result is affected (every taxid on the 2026-11-10 run's called records has a parent link).
 - **The development-set figure for the 2026-10-31 run is now 7 of 11 documented failures
   caught (was 6 of 11), and 7 of the 8 it judged (was 6 of 8).** The run's calls did not
   change. On 2026-11-01 the scope of `Haemosporida_cytb_Hellgren_2004_HaemNFI` gained taxid

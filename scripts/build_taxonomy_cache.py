@@ -12,9 +12,9 @@ For each batch, `efetch -format xml` returns the taxon with its full lineage,
 which gives a parent link, rank and name for every node on the path to the root.
 Ranks let lineage grouping roll a no-rank strain up to its species; names are kept
 only for the "unclassified ..." nodes, which mark buckets (see assaywatch/taxonomy.py). A merged taxid
-comes back under its new id, so any requested id missing from the reply is
-looked up with `-format docsum`, whose Status/AkaTaxId say "merged into N". An
-id NCBI has deleted is listed in the output as `missing`.
+comes back under its new id, with the old one in `AkaTaxIds`: that is recorded as a
+merge. Any requested id missing from the reply is looked up with `-format docsum`,
+whose Status/AkaTaxId say "merged into N". An id NCBI has deleted is listed in the output as `missing`.
 """
 
 from __future__ import annotations
@@ -60,6 +60,23 @@ def registry_taxids(registry_dir: Path) -> set[int]:
     return out
 
 
+def _merges(
+    wanted: list[int], records: dict[int, ncbi.TaxonRecord], transport: ncbi.Transport
+) -> tuple[dict[int, int], list[int]]:
+    """({old taxid: new taxid}, [deleted taxids]) for the requested taxids.
+
+    A merged id that the efetch reply answers is keyed to the record under its new id
+    (`AkaTaxIds`), so it counts as resolved but has no parent link of its own; its merge
+    is read off the record. An id the reply does not answer is asked about with
+    `-format docsum`, and one that is not merged there either is missing.
+    """
+    merged = {t: records[t].taxid for t in wanted if t in records and records[t].taxid != t}
+    unresolved = [t for t in wanted if t not in records]
+    merged.update(ncbi.merged_taxids(unresolved, transport, batch=BATCH))
+    missing = sorted(t for t in unresolved if t not in merged)
+    return merged, missing
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--retrieved", type=Path, default=ROOT / "data" / "retrieved")
@@ -92,9 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     # right, so their names are kept (see save_taxonomy_cache).
     grouping_keys = {t for t in direct if t in tree.rank and not has_species_ancestor(t)}
 
-    unresolved = [t for t in wanted if t not in records]
-    merged = ncbi.merged_taxids(unresolved, transport, batch=BATCH)
-    missing = sorted(t for t in unresolved if t not in merged)
+    merged, missing = _merges(wanted, records, transport)
     ncbi.save_taxonomy_cache(
         args.out, records, merged=merged, n_requested=len(wanted), missing=missing, name_keys=grouping_keys
     )
