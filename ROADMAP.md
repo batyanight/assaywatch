@@ -1032,8 +1032,21 @@ p = 0.019 -> 0.071). **S4/M1 shipped** 2026-10-27.
   `low coverage` reading with the taxids rests on strain-level taxids staying apart from their
   species. The diagnosis merged in #74 and the guard change in #40. Whether strain-level taxids
   count with their species, and the #40 review point that the guard counts coverage from the
-  sidecar only, moved to #76, which needs a sizing run and a spec before any code. The Air's
-  history becoming canonical (item above) depends on that answer.
+  sidecar only, moved to #76. The Air's history becoming canonical (item above) depends on the
+  answer to the first of those. The sizing run over all assays is posted on #76 (2026-12-31).
+  The rule was already `lineage.group_at_rank: species`, and the taxonomy cache of 2026-11-06
+  did not hold 283 of the 130,474 taxids on called records, malB's 79 taxids below species
+  rank among them, so the 269 below species rank were not rolled up. With the cache rebuilt
+  (NCBI as of 2026-12-31) and the backfilled taxids, the 2026-11-10 calls read malB as
+  `declining` and no other status moves. What is still open is the next item.
+- [ ] **A run says nothing useful when a called taxid is missing from the taxonomy cache**
+  (#76, found 2026-12-31). The taxid is not rolled up to its species, and in an assay with
+  `scope_taxids` its records fall out of scope unless it is listed itself. The only notice is
+  a warning on standard error that counts scope and exclusivity lookups, 6 on the 2026-11-10
+  calls where 283 taxids were missing, and the report does not keep it. Decided 2026-12-31: a
+  run stops and names the taxids. A spec comes before any code, and it has to say whether the
+  run brings the cache up to date itself. The #40 review point (the guard counts coverage from
+  the sidecar only) is open in #76 as well.
 - [x] **The split run's launch mistakes of 2026-11-17 are guarded** (retro items 1 to 4, done
   2026-11-17, `docs/journal/2026-11-17-retro-fixes.md`). A launch that would pin a new run
   date while the latest earlier run folder has no `report.html` stops unless given
