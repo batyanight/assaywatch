@@ -99,6 +99,7 @@ loader for any number.
 ## Scratch, not source of truth
 `data/retrieved/`, `results/`, `.snakemake/`, `snakemake*.txt`, `dryrun*.txt`,
 `fetch*.txt` are gitignored run state and logs, not inputs.
+Which machine (Mac or Air) holds each of them, and how to read it: `docs/data-locations.md`.
 One file there is tracked on purpose: `data/retrieved/.meta.taxid.backfill.tsv.gz`, the taxid sidecar.
 It is an input, not run state (`.gitignore` says why; `scripts/backfill_taxids.py` rebuilds it).
 The pre-commit guard refuses any file over 5 MB, so a file to be tracked must be smaller (the sidecar is gzipped for that). Anything larger belongs in `data/raw` or `~/data`.
