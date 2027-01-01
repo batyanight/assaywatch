@@ -13,6 +13,10 @@ keeps its year. Each row whose designer paper has a DOI that Crossref confirms b
 `--out` (default `local/tier/`, gitignored), flagged `literature_mined`, an open
 flag, so nothing mined can go live until a person has read the paper's own table.
 
+An oligo with inosine (I) is written with N in `seq` and the original in `seq_as_written`, and
+the draft's review note gives the oligo and position. A row whose draft fails the schema is
+`invalid`: stderr names the field and the rule, never the sequence.
+
 A row is skipped, and counted, when it is not a complete set with a target taxid
 (`incomplete`), when its designer has no DOI (`no_doi`), or when Crossref does not
 resolve the DOI (`unconfirmed`: Crossref's 404, or a record that does not match). A
@@ -43,6 +47,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
+from pydantic import ValidationError
 
 from assaywatch import papers, registry
 from assaywatch.review import ReviewFlag
@@ -78,11 +83,13 @@ class Counts:
     incomplete: int = 0
     existing: int = 0
     transient: int = 0
+    invalid: int = 0
 
     def line(self) -> str:
         return (
             f"read {self.read}, written {self.written}, skipped: unconfirmed {self.unconfirmed}, "
-            f"no_doi {self.no_doi}, incomplete {self.incomplete}, existing {self.existing}, "
+            f"no_doi {self.no_doi}, incomplete {self.incomplete}, invalid {self.invalid}, "
+            f"existing {self.existing}, "
             f"transient {self.transient}"
         )
 
@@ -161,6 +168,37 @@ def _check_calls(rows: list[dict[str, str]], src: Path) -> None:
             )
 
 
+def _oligo(seq: str) -> dict[str, str]:
+    """An oligo as the registry stores it: inosine (I) is N in `seq`, the original in `seq_as_written`."""
+    seq = seq.strip()
+    if "I" not in seq.upper():
+        return {"seq": seq}
+    return {"seq": seq.upper().replace("I", "N"), "seq_as_written": seq.upper()}
+
+
+def _inosine_note(row: dict[str, str]) -> str:
+    """Where the source oligos hold inosine, for the review note ("" when none). Positions, never bases."""
+    found = []
+    for name in ("forward", "reverse", "probe"):
+        where = [str(i) for i, b in enumerate(row[name].strip().upper(), start=1) if b == "I"]
+        if where:
+            found.append(f"{name} position {', '.join(where)}")
+    if not found:
+        return ""
+    return (
+        f"The source has inosine at {'; '.join(found)}: written as N in seq, "
+        "with the original in seq_as_written."
+    )
+
+
+def _invalid_reason(err: ValidationError) -> str:
+    """Field and rule of the first failure, bases removed (a pydantic message can echo the value)."""
+    first = err.errors()[0]
+    field = ".".join(str(p) for p in first["loc"])
+    rule = re.sub(r"[ACGTURYSWKMBDHVNI]{6,}", "<seq>", first["msg"])
+    return f"{field}: {rule}"
+
+
 def _entry(row: dict[str, str], cit: papers.Citation, doi: str) -> dict:
     year = int(row["designer_year"] or 0) or cit.year
     if _cell(row, "reviewed_designed_here").lower() == "no":
@@ -169,6 +207,7 @@ def _entry(row: dict[str, str], cit: papers.Citation, doi: str) -> dict:
     reference = f"{author} et al. {cit.year}. {cit.title}. {cit.journal}".strip()
     probe = row["probe"].strip()
     amplicon = int(row["amplicon"] or 0)
+    inosine = _inosine_note(row)
     doc: dict = {
         "id": "_".join(
             p for p in (_slug(row["target_name"]), "mined", _slug(author), str(cit.year or "")) if p
@@ -176,7 +215,7 @@ def _entry(row: dict[str, str], cit: papers.Citation, doi: str) -> dict:
         "name": f"{row['target_name']} (literature-mined, {author} {cit.year})",
         "target": {"taxid": int(row["taxid"]), "taxon_name": row["target_name"]},
         "chemistry": "hydrolysis_probe" if probe else "conventional",
-        "oligos": {"forward": {"seq": row["forward"]}, "reverse": {"seq": row["reverse"]}},
+        "oligos": {"forward": _oligo(row["forward"]), "reverse": _oligo(row["reverse"])},
         "citation": {
             "doi": doi,
             "design_year": year,
@@ -187,14 +226,14 @@ def _entry(row: dict[str, str], cit: papers.Citation, doi: str) -> dict:
         "needs_review": [
             {
                 "flag": ReviewFlag.literature_mined.value,
-                "note": " ".join(p for p in (NOTE, _earlier_note(row)) if p),
+                "note": " ".join(p for p in (NOTE, inosine, _earlier_note(row)) if p),
             }
         ],
     }
     if _cell(row, "reviewed_designed_here").lower() == "no":
         doc["citation"]["oligos_designed_here"] = False
     if probe:
-        doc["oligos"]["probe"] = {"seq": probe}
+        doc["oligos"]["probe"] = _oligo(probe)
     if amplicon > 0:
         doc["amplicon_bp"] = amplicon
     return doc
@@ -207,7 +246,8 @@ SetKey = tuple[str, int, str, str, str]
 
 def _set_key(doi: str, taxid: int, *seqs: str) -> SetKey:
     forward, reverse, probe = (s.strip().upper() for s in seqs)
-    return doi.lower(), taxid, forward, reverse, probe
+    # Inosine is stored as N, so a row with I finds its own draft on a rerun.
+    return doi.lower(), taxid, forward.replace("I", "N"), reverse.replace("I", "N"), probe.replace("I", "N")
 
 
 def _already_written(out: Path) -> set[SetKey]:
@@ -270,8 +310,11 @@ def import_tier(
             continue
         try:
             assay = Assay.model_validate(_entry(row, cit, doi))
+        except ValidationError as err:
+            print(f"import-tier: row {counts.read} invalid, skipped: {_invalid_reason(err)}", file=sys.stderr)
+            counts.invalid += 1
+            continue
         except ValueError:
-            # A pydantic message echoes the offending value, which may be a sequence: say the row only.
             print(f"import-tier: row {counts.read} does not validate; skipped", file=sys.stderr)
             counts.incomplete += 1
             continue
