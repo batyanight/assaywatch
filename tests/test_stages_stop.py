@@ -130,11 +130,14 @@ STAGES = [
 def test_stage_stops_on_a_taxid_the_cache_lacks(stage, tmp_path, capsys):
     run = broken_run(tmp_path)
     capsys.readouterr()
-    code, out, name = stage(run, tmp_path)
+    before = {p for p in tmp_path.rglob("*") if p.is_file()}
+    code, _out, name = stage(run, tmp_path)
     err = capsys.readouterr().err
     assert code == 3
     assert f"{name}: stopped before assessing any status" in err
     assert f"{run[4]} ({run[5]} call rows)" in err
     assert "assaywatch taxonomy-topup" in err
-    written = [p for p in ([out] if out.is_file() else out.rglob("*")) if p.is_file()] if out.exists() else []
-    assert written == []
+    # Nothing new anywhere under tmp_path, whichever path the stage would have written to.
+    # The gzip copy `_lineage_report` makes of the calls table is the test's own input.
+    written = {p for p in tmp_path.rglob("*") if p.is_file()} - before - {tmp_path / "calls.tsv.gz"}
+    assert written == set()
