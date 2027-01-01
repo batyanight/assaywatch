@@ -11,6 +11,21 @@ because none of them can be recomputed without the archives.
 
 ## Unreleased
 
+- **The taxonomy cache is rebuilt from NCBI as of 2026-12-31, so a run on the taxids
+  backfilled on 2026-12-29 reads `Escherichia_coli_malB_Candrian_1991` as `declining`, the
+  status the 2026-11-10 run published.** The cache of 2026-11-06 did not hold 283 of the
+  130,474 taxids on called records, and the 269 of them below species rank were not rolled up
+  to their species. With the backfilled taxids and that cache, the 2026-11-10 calls read
+  `low coverage` for that entry. With the rebuilt cache they read `declining`, now through the
+  lineage Escherichia coli (562) where the published run had an `unresolved` lineage. No other
+  status differs on those calls. Without a status change, seven records of three species under
+  unclassified Rhabdoviridae that the old cache lacked come into scope for both
+  `Rhabdoviridae_L_Bourhy_2005` rounds (out of scope 697 to 690), and 8 records join the
+  Salmonella enterica row of `Salmonella_enterica_invA_Rahn_1992`. The rebuild also brings two
+  NCBI reclassifications (taxids 1027468 and 877883), neither on an evaluable record. The
+  figures come from a read-only run on the 2026-11-10 calls, recorded on #76. Its scripts are
+  not in the repository.
+
 - **The development-set figure for the 2026-10-31 run is now 7 of 11 documented failures
   caught (was 6 of 11), and 7 of the 8 it judged (was 6 of 8).** The run's calls did not
   change. On 2026-11-01 the scope of `Haemosporida_cytb_Hellgren_2004_HaemNFI` gained taxid
