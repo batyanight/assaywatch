@@ -15,6 +15,7 @@ FAST_FILES = frozenset(
     for name in (
         "accession",
         "asm_taxid_effect",
+        "build_taxonomy_cache",
         "chance",
         "chance_pair",
         "check_journal_numbers",

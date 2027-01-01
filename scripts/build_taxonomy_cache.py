@@ -60,7 +60,7 @@ def registry_taxids(registry_dir: Path) -> set[int]:
     return out
 
 
-def _merges(
+def _resolve_merges(
     wanted: list[int], records: dict[int, ncbi.TaxonRecord], transport: ncbi.Transport
 ) -> tuple[dict[int, int], list[int]]:
     """({old taxid: new taxid}, [deleted taxids]) for the requested taxids.
@@ -70,7 +70,7 @@ def _merges(
     is read off the record. An id the reply does not answer is asked about with
     `-format docsum`, and one that is not merged there either is missing.
     """
-    merged = {t: records[t].taxid for t in wanted if t in records and records[t].taxid != t}
+    merged = {t: records[t].taxid for t in wanted if t in records and t in records[t].aka_taxids}
     unresolved = [t for t in wanted if t not in records]
     merged.update(ncbi.merged_taxids(unresolved, transport, batch=BATCH))
     missing = sorted(t for t in unresolved if t not in merged)
@@ -109,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     # right, so their names are kept (see save_taxonomy_cache).
     grouping_keys = {t for t in direct if t in tree.rank and not has_species_ancestor(t)}
 
-    merged, missing = _merges(wanted, records, transport)
+    merged, missing = _resolve_merges(wanted, records, transport)
     ncbi.save_taxonomy_cache(
         args.out, records, merged=merged, n_requested=len(wanted), missing=missing, name_keys=grouping_keys
     )
