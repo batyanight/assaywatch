@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from assaywatch.accession import strip_version
+from assaywatch.walk import find_files
 
 # esummary's <Extra> carries the authoritative patent-division marker
 # (`|pat|JP|2021522784|5` against `|gb|` for an ordinary record), and that is what
@@ -78,7 +79,7 @@ def read_column(
     `files` scans those tables instead of the whole tree.
     """
     out: dict[str, str] = {}
-    paths = sorted(files) if files is not None else sorted(Path(retrieved_dir).rglob("*.meta.tsv.gz"))
+    paths = sorted(files) if files is not None else sorted(find_files(retrieved_dir, "*.meta.tsv.gz"))
     for meta in paths:
         try:
             with gzip.open(meta, "rt") as fh:
@@ -109,7 +110,7 @@ def read_titles(retrieved_dir: Path, accessions: set[str]) -> dict[str, str]:
     out: dict[str, str] = {}
     if not accessions:
         return out
-    for meta in sorted(Path(retrieved_dir).rglob("*.meta.tsv.gz")):
+    for meta in sorted(find_files(retrieved_dir, "*.meta.tsv.gz")):
         try:
             with gzip.open(meta, "rt", newline="") as fh:
                 for row in csv.DictReader(fh, delimiter="\t"):
@@ -135,7 +136,7 @@ def read_patent_accessions(retrieved_dir: Path, accessions: set[str]) -> set[str
     out: set[str] = set()
     if not accessions:
         return out
-    for meta in sorted(Path(retrieved_dir).rglob("*.meta.tsv.gz")):
+    for meta in sorted(find_files(retrieved_dir, "*.meta.tsv.gz")):
         try:
             with gzip.open(meta, "rt", newline="") as fh:
                 for row in csv.DictReader(fh, delimiter="\t"):
@@ -206,7 +207,7 @@ def read_collection_years(
                 year = collection_year(row.get("collection_date"))
                 if year is not None:
                     out[key] = year
-    for meta in sorted(Path(retrieved_dir).rglob("asm/*.meta.tsv.gz")):
+    for meta in sorted(find_files(retrieved_dir, "asm/*.meta.tsv.gz")):
         try:
             with gzip.open(meta, "rt", newline="") as fh:
                 for row in csv.DictReader(fh, delimiter="\t"):

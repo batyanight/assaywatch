@@ -28,6 +28,7 @@ from typing import Any
 from assaywatch import registry
 from assaywatch.accession import strip_version
 from assaywatch.taxonomy import Taxonomy, UnplacedTaxids, taxonomy_from_config
+from assaywatch.walk import find_files
 
 #: Archive more than this share behind what its query now returns, in unique accessions.
 ARCHIVE_BEHIND = 0.10
@@ -88,7 +89,7 @@ def archive_profile(archive: Path) -> tuple[int, str | None]:
     """(unique accessions, newest `created`), since an incremental archive repeats records."""
     seen: set[str] = set()
     newest: str | None = None
-    for meta in sorted(archive.rglob("*.meta.tsv.gz")):
+    for meta in sorted(find_files(archive, "*.meta.tsv.gz")):
         with gzip.open(meta, "rt") as fh:
             header = (fh.readline() or "").rstrip("\n").split("\t")
             if "accession" not in header or "created" not in header:

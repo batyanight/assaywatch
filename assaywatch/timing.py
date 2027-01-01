@@ -52,6 +52,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from assaywatch.walk import find_files
+
 __all__ = [
     "MARKER_NAME",
     "RunManifest",
@@ -654,7 +656,7 @@ def screening_progress(
     def probe() -> dict[str, Any]:
         total = done = 0
         n_total = n_done = 0
-        for archive in retrieved_root.rglob("*.fasta.gz"):
+        for archive in find_files(retrieved_root, "*.fasta.gz"):
             try:
                 size = archive.stat().st_size
             except OSError:

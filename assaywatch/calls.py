@@ -37,6 +37,7 @@ from assaywatch.drift import (
     footprint_signature,
     months_back,
 )
+from assaywatch.walk import find_files
 
 
 def _open(path: Path, newline: str | None = None) -> TextIO:
@@ -328,7 +329,7 @@ def apply_chance_pair_test(
 def read_dates(retrieved_dir: Path) -> dict[str, str]:
     """{accession without version: deposit date (YYYY-MM-DD)}, newest revision winning."""
     best: dict[str, tuple[str, str]] = {}
-    for meta in sorted(retrieved_dir.rglob("*.meta.tsv.gz")):
+    for meta in sorted(find_files(retrieved_dir, "*.meta.tsv.gz")):
         with gzip.open(meta, "rt") as fh:
             for row in csv.DictReader(fh, delimiter="\t"):
                 acc = strip_version(row["accession"])
