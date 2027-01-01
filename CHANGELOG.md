@@ -11,6 +11,13 @@ because none of them can be recomputed without the archives.
 
 ## Unreleased
 
+- **`scripts/build_taxonomy_cache.py` now records a merge for a requested taxid that NCBI
+  returns under a new taxid (#90).** Before, such an id counted as resolved but got no
+  parent link and no merge, so `Taxonomy.canonical` returned it unchanged. The committed
+  `docs/taxonomy-cache.json.gz` is not rebuilt and still holds `merged: {}`. No result is
+  affected: in the 2026-12-31 build (#88) every one of the 130,474 taxids on the
+  2026-11-10 run's called records has a parent link.
+
 - **The taxonomy cache is rebuilt from NCBI as of 2026-12-31, so a run on the taxids
   backfilled on 2026-12-29 reads `Escherichia_coli_malB_Candrian_1991` as `declining`, the
   status the 2026-11-10 run published.** The cache of 2026-11-06 did not hold 283 of the
