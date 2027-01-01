@@ -114,6 +114,20 @@ def read_taxid_backfill(lineage_cfg: dict[str, Any], retrieved: Path) -> dict[st
     return out
 
 
+def read_taxid_map(lineage_cfg: dict[str, Any], retrieved: Path) -> dict[str, int]:
+    """Accession -> taxid for every retrieved record: the backfill sidecar, then the archives.
+
+    The archive metadata's own `taxid` column overrides the sidecar where both hold an
+    accession. Empty when `retrieved` holds no taxid at all. Raises what
+    `read_taxid_backfill` raises when an archive lacks the column and the sidecar lacks it.
+    """
+    from assaywatch.metadata import read_column
+
+    taxid_map = read_taxid_backfill(lineage_cfg, retrieved)
+    taxid_map.update((acc, int(tx)) for acc, tx in read_column(retrieved, "taxid").items() if tx.isdigit())
+    return taxid_map
+
+
 def load_taxa_cache(cache_file: Path | str) -> dict[int, str]:
     """Load taxid -> name mapping from docs/taxa-cache.json."""
     try:
