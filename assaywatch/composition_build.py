@@ -56,6 +56,18 @@ from assaywatch.taxonomy import Taxonomy, UnplacedTaxids
 _Placement = tuple[tuple[int, int], list[tuple[int, int]]]
 
 
+class _Window(str):
+    """A stretch of one record cut around its amplicon, carrying the placement made on the
+    WHOLE record, in this stretch's coordinates.
+
+    `pair_spans` weighs a pair's chance E-value by the length and composition of the record
+    it is given, so placing on the cut stretch could accept other amplicons. `_archive`
+    therefore places once, on the whole record, and `_place_window` hands that placement
+    back. The text is still a `str`, so `build_assay` and its signature are unchanged."""
+
+    placement: _Placement
+
+
 def _place_window(
     seq: str, assay: Any, cfg: Mapping[str, Any], search: Mapping[str, Any]
 ) -> tuple[tuple[int, int], list[tuple[int, int]]] | None:
@@ -79,6 +91,8 @@ def _place_window(
     masked, which errs toward masking too much: a window must not be defined by sequence
     the assay measures.
     """
+    if isinstance(seq, _Window):
+        return seq.placement
     from assaywatch.match import find_sites, pair_spans
 
     pairs = [(assay.oligos.forward.matching_seq, assay.oligos.reverse.matching_seq)]
@@ -346,11 +360,39 @@ def reference_lookup(
     return look
 
 
-def _archive(retrieved: Path, assay: Any, wanted: set[str]) -> tuple[dict[str, str], dict[str, str]]:
+def _cut_window(seq: str, placed: _Placement, margin: int, buffer_bp: int) -> str:
+    """`seq` cut `margin` either side of the amplicon, with `placed` moved into the cut's
+    coordinates. Sites that cannot touch the cut, buffer included, are dropped."""
+    (start, end), sites = placed
+    lo, hi = max(0, start - margin), min(len(seq), end + margin)
+    window = _Window(seq[lo:hi])
+    window.placement = (
+        (start - lo, end - lo),
+        [(a - lo, b - lo) for a, b in sites if b - lo + buffer_bp > 0 and a - lo - buffer_bp < hi - lo],
+    )
+    return window
+
+
+def _archive(
+    retrieved: Path,
+    assay: Any,
+    wanted: set[str],
+    *,
+    cfg: Mapping[str, Any] | None = None,
+    opts: Options | None = None,
+) -> tuple[dict[str, str], dict[str, str]]:
     """The sequences and titles of one assay's retrieval group, keyed by unversioned
     accession, for the records in `wanted`. A window archive holds only the stretches
     around the sites, which is what the mask removes, so it is skipped with a warning --
-    the same rule `clustermaps` applies, for the same reason."""
+    the same rule `clustermaps` applies, for the same reason.
+
+    With `cfg` and `opts`, each record is placed here, while it is in hand, and only
+    `2 * flank_bp` either side of its amplicon is kept (`_Window`): `build_assay` reads no
+    further (`available_flank` is limited to `2 * flank_bp`, `flanked_region` to the
+    shape, at most that). Whole, the 19 largest assays held 2.9 to 3.5 GB of sequence at
+    once (#116). A record that carries no product is not kept; `build_assay` counts a
+    missing sequence as unplaced, the same as a record with no product."""
+    from assaywatch.clustermaps import search_params
     from assaywatch.fasta import read_fasta
     from assaywatch.groups import group_slug
 
@@ -358,6 +400,8 @@ def _archive(retrieved: Path, assay: Any, wanted: set[str]) -> tuple[dict[str, s
     titles: dict[str, str] = {}
     if assay.target.taxid is None:
         return seqs, titles
+    search = search_params(cfg) if cfg is not None and opts is not None else None
+    seen: set[str] = set()
     taxon = retrieved / str(assay.target.taxid)
     # `asm` is the genomes `assemblies.taxa` adds, cut to the loci with `windows.buffer_bp`
     # of flank. They are real records in the graph, and without them Yersinia yst read
@@ -374,8 +418,17 @@ def _archive(retrieved: Path, assay: Any, wanted: set[str]) -> tuple[dict[str, s
             continue
         for rid, seq in read_fasta(fasta):
             base = strip_version(rid)
-            if base in wanted and base not in seqs:
-                seqs[base] = seq.upper()
+            if base not in wanted or base in seen:
+                continue
+            seen.add(base)
+            seq = seq.upper()
+            if search is None:
+                seqs[base] = seq
+                continue
+            placed = _place_window(seq, assay, cfg, search)
+            if placed is None:
+                continue
+            seqs[base] = _cut_window(seq, placed, 2 * opts.flank_bp, opts.mask_buffer_bp)
     titles = read_column(retrieved, "title", wanted, files=metas)
     return seqs, titles
 
@@ -536,7 +589,7 @@ def build(
         if assay is None:
             continue
         wanted = {strip_version(r.record_id) for r in rows}
-        seqs, titles = _archive(retrieved, assay, wanted)
+        seqs, titles = _archive(retrieved, assay, wanted, cfg=cfg, opts=opts)
         out[assay_id] = build_assay(
             assay,
             rows,
