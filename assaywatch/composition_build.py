@@ -74,8 +74,10 @@ def _place_window(
     """Where one record's amplicon sits and which stretches are oligo sites, or None when
     this record can carry no product.
 
-    RECOMPUTED from the sequence, not read from the run's tables (2026-11-03, a change to
-    the interface the plan approved). Three things were tried: `calls.read_calls` drops the
+    A `_Window` returns the placement it carries (made on the whole record, see `_Window`).
+    Any other string is placed here, RECOMPUTED from the sequence, not read from the run's
+    tables (2026-11-03, a change to the interface the plan approved). Three things were
+    tried: `calls.read_calls` drops the
     amplicon and site columns on purpose, because carrying every column of a 2.7M-row
     table as dicts took 3.6 GB; the per-assay screens under `results/screened/` do hold
     them, but they are a cache keyed by archive and their `assay_id` column goes stale --
@@ -380,6 +382,7 @@ def _archive(
     *,
     cfg: Mapping[str, Any] | None = None,
     opts: Options | None = None,
+    place: set[str] | None = None,
 ) -> tuple[dict[str, str], dict[str, str]]:
     """The sequences and titles of one assay's retrieval group, keyed by unversioned
     accession, for the records in `wanted`. A window archive holds only the stretches
@@ -391,7 +394,14 @@ def _archive(
     further (`available_flank` is limited to `2 * flank_bp`, `flanked_region` to the
     shape, at most that). Whole, the 19 largest assays held 2.9 to 3.5 GB of sequence at
     once (#116). A record that carries no product is not kept; `build_assay` counts a
-    missing sequence as unplaced, the same as a record with no product."""
+    missing sequence as unplaced, the same as a record with no product.
+
+    `place` narrows which of `wanted` are placed and kept (default all of them): `build_assay`
+    places only evaluable, undiverged rows, and placing the rest on whole records is the
+    cost #116 is about. Titles still come from every record in `wanted`. `cfg` and `opts`
+    go together or not at all."""
+    if (cfg is None) != (opts is None):
+        raise ValueError("_archive: give both cfg and opts, or neither")
     from assaywatch.clustermaps import search_params
     from assaywatch.fasta import read_fasta
     from assaywatch.groups import group_slug
@@ -400,7 +410,7 @@ def _archive(
     titles: dict[str, str] = {}
     if assay.target.taxid is None:
         return seqs, titles
-    search = search_params(cfg) if cfg is not None and opts is not None else None
+    search = search_params(cfg) if cfg is not None else None
     seen: set[str] = set()
     taxon = retrieved / str(assay.target.taxid)
     # `asm` is the genomes `assemblies.taxa` adds, cut to the loci with `windows.buffer_bp`
@@ -424,6 +434,8 @@ def _archive(
             seq = seq.upper()
             if search is None:
                 seqs[base] = seq
+                continue
+            if place is not None and base not in place:
                 continue
             placed = _place_window(seq, assay, cfg, search)
             if placed is None:
@@ -589,7 +601,8 @@ def build(
         if assay is None:
             continue
         wanted = {strip_version(r.record_id) for r in rows}
-        seqs, titles = _archive(retrieved, assay, wanted, cfg=cfg, opts=opts)
+        to_place = {strip_version(r.record_id) for r in rows if r.evaluable and not r.diverged}
+        seqs, titles = _archive(retrieved, assay, wanted, cfg=cfg, opts=opts, place=to_place)
         out[assay_id] = build_assay(
             assay,
             rows,

@@ -557,5 +557,38 @@ def test_the_archive_keeps_the_amplicon_and_two_flanks_a_side_and_its_placement(
         assert (e - s) == (we - ws)
         assert kept[s:e] == whole[acc][ws:we]
         off = ws - s
-        inside = [(a, b) for a, b in wsites if b + off > 0 and a - off < len(kept)]
+        buf = opts.mask_buffer_bp
+        inside = [(a, b) for a, b in wsites if b - off + buf > 0 and a - off - buf < len(kept)]
         assert sorted(sites) == sorted((a - off, b - off) for a, b in inside)
+
+
+def test_cut_window_keeps_a_site_the_buffer_reaches_on_either_side_and_drops_the_rest():
+    """Sites on both sides of the cut, each one just inside and one just outside the buffer."""
+    from assaywatch.composition_build import _cut_window
+
+    seq = "A" * 1000
+    # margin 100 around (400, 500) cuts [300, 600); buffer 10 keeps a site that ends after
+    # 290 and starts before 610.
+    sites = [(10, 20), (280, 290), (285, 295), (299, 309), (599, 609), (610, 620), (720, 730)]
+    w = _cut_window(seq, ((400, 500), sites), 100, 10)
+    assert w.placement == ((100, 200), [(-15, -5), (-1, 9), (299, 309)])
+
+
+def test_archive_places_only_the_records_asked_for_and_wants_cfg_with_opts(tmp_path):
+    from assaywatch.composition import Options
+    from assaywatch.composition_build import _archive
+    from assaywatch.fasta import read_fasta
+
+    _, _, retrieved = _fixture(tmp_path, flank_len=300)
+    assay = registry.load_one(ROOT / "tests" / "fixtures" / "registry" / f"{ASSAY}.yaml")
+    opts = Options.from_config(CFG)
+    group = retrieved / str(assay.target.taxid) / group_slug(assay.target.query)
+    ids = sorted(rid.split(".")[0] for rid, _ in read_fasta(next(group.glob("*.fasta.gz"))))
+    one = {ids[0]}
+    seqs, titles = _archive(retrieved, assay, set(ids), cfg=CFG, opts=opts, place=one)
+    assert set(seqs) <= one
+    assert set(titles) >= set(ids)
+    with pytest.raises(ValueError):
+        _archive(retrieved, assay, set(ids), cfg=CFG)
+    with pytest.raises(ValueError):
+        _archive(retrieved, assay, set(ids), opts=opts)
