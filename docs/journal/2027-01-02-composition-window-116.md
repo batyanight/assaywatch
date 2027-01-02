@@ -23,3 +23,21 @@
 
 - Part 1 of the Done-when (peak at or under 4.8 GB) fails. Part 2 (identical `composition.json` to a pre-change run) cannot be shown on the Air.
 - PR 122's body names the next step when the peak is over 4.8 GB: the private child-process split. Whether to take it, or to compare against a pre-change run made on the Mac on the same inputs, is a decision on #116.
+
+## Child-process split (3af589c): peak 4.47 GB on the Air (measured)
+
+- Run: tmux `s116` on the Air, commit 3af589c, the same inputs and config as the window run, output `~/runs/116/out-split`. Start 2027-01-02 00:53:02 and end 05:23:44 (Air `date`, `split-run.log`). `power-events.sh` showed no sleep gap and no switch to battery.
+- `/usr/bin/time -v` (`~/runs/116/split-time-v.log`):
+  - `Elapsed (wall clock) time (h:mm:ss or m:ss): 4:30:42`
+  - `Maximum resident set size (kbytes): 4469792`
+  - `Exit status: 0`
+- 4,469,792 kB is 4.47 GB in this journal's convention (4.26 GiB), under the 4.8 GB threshold. GNU time reports the larger of the parent and the child, not their sum. The child holds the calls table and exits before the assay loop. During the child's run the parent was at 24,700 kB (VmHWM at 00:55:11, the agent's sample).
+- The log reached `composition 215/215`.
+
+### composition.json
+
+- On the Air: `cmp ~/runs/116/out-split/composition.json ~/runs/116/out-window/composition.json` gave exit 0 with no output, and so did the same for `composition.tsv`. Both json files have sha256 `eb74369ce3a08798f9cb1d6118bd3f5f44f919f2c69ef90de8dbbc868c3999ba`.
+- On the Mac, with the Air run's own inputs (437 files, sha256 list identical to the Air's): the pre-change code 9306e3f and 3af589c wrote byte-identical `composition.json` (sha256 `c472db18ab789d77ba17cf647127c9605eb6a40439e5fdc543cfbbd2abadc313`) and `composition.tsv`. The logs are `local/run116-base.log` and `local/run116-head.log`.
+- The Mac and the Air files differ only in seeded bootstrap intervals (`mix_ci` in 40 places, `within_ci` in 35). Both machines run Python 3.12, numpy 2.5.4 and scipy 1.18.1; the Mac is arm64 and the Air x86-64. So a Mac file is not a byte reference for an Air run.
+- A pre-change run cannot finish on the Air. The identity claim therefore rests on two links: on the Mac, the pre-change code equals the split; on the Air, the window run equals the split.
+- Whether that satisfies "identical `composition.json` to the pre-change run" is Batya's call on #116.
