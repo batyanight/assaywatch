@@ -1,6 +1,6 @@
 # Resume point
 
-Last updated: 2027-01-01, 12:54 PM (`origin/main` at `c0be6b4`; v0.3.0 is the latest tag, `main` is 145 commits past it).
+Last updated: 2027-01-01, 10:34 PM (`origin/main` at `9306e3f`; v0.3.0 is the latest tag).
 
 ## Current state
 
@@ -8,7 +8,7 @@ Done when: the weekly run scores every set of the current `tier-export.tsv` whos
 the record cap, in a separate tier, and the report labels them unreviewed (Batya, 2026-12-31,
 home#636; it replaces the line of 2026-12-28, which named 2,806 sets).
 
-No pull request is open. `main` holds everything below. The leftover worktrees were removed on 2027-01-01.
+One pull request is open: #122 (composition keeps a window of each record in `_archive`, Refs #116), held for Batya; its worktree `.worktrees/issue-116-archive-window` stays. `main` holds everything else below.
 The unreviewed-tier pilot outputs of 2026-12-28 and 12-30 are in `local/tier-pilot-air-2026-12-28/`
 (gitignored).
 
@@ -42,6 +42,7 @@ The unreviewed-tier pilot outputs of 2026-12-28 and 12-30 are in `local/tier-pil
     with exit 3 naming 283 called taxids not in the cache. The top-up asked 284 and placed 284. After
     it the report exited 0, with E. coli malB under Declining.
   - #109 (readers of the retrieved folder did not follow symlinked folders) is fixed by PR #110.
+- Merged later on 2027-01-01: #113 (`import-tier` writes inosine as N and counts a schema failure as invalid; #103 closed) and #120 (composition asks `read_collection_years` only for asm assays' record ids when the sidecar is null, Refs #116).
 - The development set on the 2026-10-31 calls now prints failures caught 7/11 (7 of the 8 failures it
   judged), precision of `declining` 4/10 against a base rate of 11 of 43, and false alarms 4/32.
   The 7/11 was 6/11 in v0.1.0 (the Hellgren entry gained taxid 31272 on 2026-11-01); the wording is
@@ -50,16 +51,12 @@ The unreviewed-tier pilot outputs of 2026-12-28 and 12-30 are in `local/tier-pil
 
 Open issues:
 
-- #76: both things it left open are done. The cache is rebuilt (#88), and a run that meets an
-  unplaced taxid stops and says so (#94 chain). The issue is still open and waits on Batya to close
-  it or name what remains.
-- #103: `import-tier` writes inosine as N instead of skipping the set, and counts a validation
-  failure apart from an incomplete row. Not started.
+- #28: every routine run goes start to finish on the Air. Its tickets #114 to #118 and #119 are open; #116 (composition's peak memory to 4.8 GB or less on the Air) has PR #122 held, and its Done-when is not shown yet.
+- #112: finish the full tier run and score every under-cap set (#41). #121: check the 13 tier sets with amplicons of 40 to 49 bp.
 - #66: a gene search misses records the primers match, so 537 sets on large taxa stay unscored.
   Settling the method waits on downloading the under-cap taxa, which gives more whole downloads to
   test on. Those sets are outside the "Done when" line above and are a phase of their own.
-- #41: spec of the unreviewed tier. #28: spec, every routine run goes start to finish on the Air.
-- #37: indels in a binding site, parked.
+- #41: spec of the unreviewed tier. #37: indels in a binding site, parked.
 
 Open work is in `ROADMAP.md`, not here. The `asm` taxid item is ticked there. The older items
 ("PRD decisions and candidate features", Architecture 6b-6e, the post-release list) are as
