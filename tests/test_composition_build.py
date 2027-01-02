@@ -26,6 +26,7 @@ import yaml
 
 from assaywatch import registry
 from assaywatch.composition import DIVERGED, TSV_COLUMNS, UNPLACED, read_summary, write
+from assaywatch.composition_build import _archive as _real_archive
 from assaywatch.composition_build import build
 from assaywatch.groups import group_slug
 from assaywatch.iupac import reverse_complement
@@ -44,8 +45,13 @@ def _mutate(seq: str, n: int, rng: random.Random) -> str:
     return "".join(out)
 
 
-def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
-    """Write a registry, an archive and a calls table. Returns their three paths."""
+def _fixture(tmp_path: Path, *, flank_len: int = 300, ragged: bool = False) -> tuple[Path, Path, Path]:
+    """Write a registry, an archive and a calls table. Returns their three paths.
+
+    `flank_len` is the flank each side of the amplicon. `ragged` cuts the left flank of
+    every 5th record to 100 bp (the record ends near the amplicon) and puts a run of
+    `stop_n_run` N into the right flank of every 7th (an assembly spacer), so the
+    windows are not all alike."""
     rng = random.Random(5)
     assay = registry.load_one(ROOT / "tests" / "fixtures" / "registry" / f"{ASSAY}.yaml")
     fwd = assay.oligos.forward.matching_seq
@@ -57,7 +63,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
     )
 
     #: Two clades: one flank root each, 10% apart, and members 0.3% from their root.
-    base = "".join(rng.choice("ACGT") for _ in range(600))
+    base = "".join(rng.choice("ACGT") for _ in range(2 * flank_len))
     roots = [_mutate(base, 60, rng), _mutate(base, 60, rng)]
     #: year -> how many records of clade 0 and clade 1. The mix swings; detection does not.
     plan = {2018: (24, 2), 2025: (3, 23)}
@@ -85,8 +91,13 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
                 n += 1
                 flank = _mutate(roots[clade], 2, rng)
                 interior = "".join(rng.choice("ACGT") for _ in range(120))
-                seq = flank[:300] + fwd + interior + rev + flank[300:]
-                start = 300
+                left, right = flank[:flank_len], flank[flank_len:]
+                if ragged and n % 5 == 0:
+                    left = left[-100:]
+                if ragged and n % 7 == 0:
+                    right = right[:400] + "N" * CFG["composition"]["stop_n_run"] + right[400:]
+                seq = left + fwd + interior + rev + right
+                start = len(left)
                 end = start + len(fwd) + len(interior) + len(rev)
                 # clade 0 detects, clade 1 fails: within-clade detection never changes
                 call = "detect" if clade == 0 else "fail"
@@ -263,6 +274,9 @@ def test_the_calls_table_is_released_before_the_per_assay_loop(tmp_path, monkeyp
         alive_in_loop.append(held[0]() is not None)
         return real_build_assay(*args, **kwargs)
 
+    # The in-process path. With the split on, the table is never in this process at all
+    # (`test_the_parent_never_loads_the_calls_table`).
+    monkeypatch.setattr(composition_build, "_PRELOOP_IN_CHILD", False)
     monkeypatch.setattr(report, "load_calls_as_reported", load)
     monkeypatch.setattr(composition_build, "build_assay", build_assay)
     calls_path, reg, retrieved = _fixture(tmp_path)
@@ -490,3 +504,146 @@ def _patched(module, name, value):
         yield
     finally:
         setattr(module, name, old)
+
+
+# ---- `_archive` keeps a window of each record, not the whole of it (#116) ----
+
+
+def _whole_record_archive(retrieved, assay, wanted, **_):
+    """The `_archive` before #116: every wanted record whole, as plain strings."""
+    return _real_archive(retrieved, assay, wanted)
+
+
+def _composition_json(tmp_path: Path, name: str, archive=None) -> bytes:
+    from assaywatch import composition_build
+    from assaywatch.composition import write
+
+    (tmp_path / name).mkdir()
+    calls_path, reg, retrieved = _fixture(tmp_path / name, flank_len=2600, ragged=True)
+    ctx = _patched(composition_build, "_archive", archive) if archive else contextlib.nullcontext()
+    with ctx:
+        out = build(calls_path, reg, retrieved, CFG, run_date="2026-01-01", today=date(2026, 1, 1))
+    write(out, tmp_path / name / "out")
+    return (tmp_path / name / "out" / "composition.json").read_bytes()
+
+
+def test_composition_json_is_byte_identical_whether_records_are_kept_whole_or_windowed(tmp_path):
+    """Records of about 5.5 kb (2.6 kb of flank a side, over the 2 x flank_bp the window
+    reads), some ending 100 bp from the amplicon and some with an N run in the right
+    flank. `pair_spans` weighs its E-value by the length of the record it is given, so
+    placing on a cut record would not do: this pins the placement to the whole record."""
+    whole = _composition_json(tmp_path, "whole", _whole_record_archive)
+    windowed = _composition_json(tmp_path, "windowed")
+    assert json.loads(whole)["assays"]
+    assert windowed == whole
+
+
+def test_the_archive_keeps_the_amplicon_and_two_flanks_a_side_and_its_placement(tmp_path):
+    from assaywatch.clustermaps import search_params
+    from assaywatch.composition import Options
+    from assaywatch.composition_build import _archive, _place_window
+    from assaywatch.fasta import read_fasta
+
+    _, _, retrieved = _fixture(tmp_path, flank_len=2600)
+    assay = registry.load_one(ROOT / "tests" / "fixtures" / "registry" / f"{ASSAY}.yaml")
+    opts = Options.from_config(CFG)
+    group = retrieved / str(assay.target.taxid) / group_slug(assay.target.query)
+    whole = {rid.split(".")[0]: s.upper() for rid, s in read_fasta(next(group.glob("*.fasta.gz")))}
+    seqs, _ = _archive(retrieved, assay, set(whole), cfg=CFG, opts=opts)
+    search = search_params(CFG)
+    assert seqs
+    for acc, kept in seqs.items():
+        (s, e), sites = _place_window(kept, assay, CFG, search)
+        assert len(kept) <= (e - s) + 4 * opts.flank_bp
+        assert len(kept) < len(whole[acc])
+        (ws, we), wsites = _place_window(whole[acc], assay, CFG, search)
+        assert (e - s) == (we - ws)
+        assert kept[s:e] == whole[acc][ws:we]
+        off = ws - s
+        buf = opts.mask_buffer_bp
+        inside = [(a, b) for a, b in wsites if b - off + buf > 0 and a - off - buf < len(kept)]
+        assert sorted(sites) == sorted((a - off, b - off) for a, b in inside)
+
+
+def test_cut_window_keeps_a_site_the_buffer_reaches_on_either_side_and_drops_the_rest():
+    """Sites on both sides of the cut, each one just inside and one just outside the buffer."""
+    from assaywatch.composition_build import _cut_window
+
+    seq = "A" * 1000
+    # margin 100 around (400, 500) cuts [300, 600); buffer 10 keeps a site that ends after
+    # 290 and starts before 610.
+    sites = [(10, 20), (280, 290), (285, 295), (299, 309), (599, 609), (610, 620), (720, 730)]
+    w = _cut_window(seq, ((400, 500), sites), 100, 10)
+    assert w.placement == ((100, 200), [(-15, -5), (-1, 9), (299, 309)])
+
+
+def test_archive_places_only_the_records_asked_for_and_wants_cfg_with_opts(tmp_path):
+    from assaywatch.composition import Options
+    from assaywatch.composition_build import _archive
+    from assaywatch.fasta import read_fasta
+
+    _, _, retrieved = _fixture(tmp_path, flank_len=300)
+    assay = registry.load_one(ROOT / "tests" / "fixtures" / "registry" / f"{ASSAY}.yaml")
+    opts = Options.from_config(CFG)
+    group = retrieved / str(assay.target.taxid) / group_slug(assay.target.query)
+    ids = sorted(rid.split(".")[0] for rid, _ in read_fasta(next(group.glob("*.fasta.gz"))))
+    one = {ids[0]}
+    seqs, titles = _archive(retrieved, assay, set(ids), cfg=CFG, opts=opts, place=one)
+    assert set(seqs) <= one
+    assert set(titles) >= set(ids)
+    with pytest.raises(ValueError):
+        _archive(retrieved, assay, set(ids), cfg=CFG)
+    with pytest.raises(ValueError):
+        _archive(retrieved, assay, set(ids), opts=opts)
+
+
+# ---- the pre-loop stages run in a child process (#116) ----
+
+
+def _composition_json_split(tmp_path: Path, name: str, in_child: bool) -> bytes:
+    from assaywatch import composition_build
+    from assaywatch.composition import write
+
+    (tmp_path / name).mkdir()
+    calls_path, reg, retrieved = _fixture(tmp_path / name, flank_len=2600, ragged=True)
+    with _patched(composition_build, "_PRELOOP_IN_CHILD", in_child):
+        out = build(calls_path, reg, retrieved, CFG, run_date="2026-01-01", today=date(2026, 1, 1))
+    write(out, tmp_path / name / "out")
+    return (tmp_path / name / "out" / "composition.json").read_bytes()
+
+
+def test_composition_json_is_byte_identical_with_the_pre_loop_in_a_child_or_in_process(tmp_path):
+    """The child sends the records and the taxonomy back over a pipe; what the loop builds
+    from them must not change by a byte."""
+    here = _composition_json_split(tmp_path, "here", in_child=False)
+    child = _composition_json_split(tmp_path, "child", in_child=True)
+    assert json.loads(here)["assays"]
+    assert child == here
+
+
+def test_the_parent_never_loads_the_calls_table(tmp_path, monkeypatch):
+    """The calls table's memory is freed inside Python's allocator but not given back to
+    the OS (profile on #116), so the parent must never hold it: the load happens in the
+    child, whose memory goes back when it exits."""
+    from assaywatch import report
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the calls table was loaded in the parent")
+
+    monkeypatch.setattr(report, "load_calls_as_reported", refuse)
+    calls_path, reg, retrieved = _fixture(tmp_path)
+    out = build(calls_path, reg, retrieved, CFG, run_date="2026-01-01", today=date(2026, 1, 1))
+    assert out.assays[ASSAY].clusters
+
+
+def test_an_unplaced_taxid_stop_survives_the_trip_back_from_the_child():
+    """The child raises `UnplacedTaxids`; the parent must get the same stop, fields and all,
+    for `main` to print it and exit 3."""
+    import pickle
+
+    from assaywatch.taxonomy import Unplaced, UnplacedTaxids
+
+    stop = UnplacedTaxids([Unplaced(5, 7, False)], Path("c"), Path("t"), Path("r"))
+    back = pickle.loads(pickle.dumps(stop))
+    assert isinstance(back, UnplacedTaxids)
+    assert back.message("composition") == stop.message("composition")

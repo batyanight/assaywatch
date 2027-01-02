@@ -56,14 +56,28 @@ from assaywatch.taxonomy import Taxonomy, UnplacedTaxids
 _Placement = tuple[tuple[int, int], list[tuple[int, int]]]
 
 
+class _Window(str):
+    """A stretch of one record cut around its amplicon, carrying the placement made on the
+    WHOLE record, in this stretch's coordinates.
+
+    `pair_spans` weighs a pair's chance E-value by the length and composition of the record
+    it is given, so placing on the cut stretch could accept other amplicons. `_archive`
+    therefore places once, on the whole record, and `_place_window` hands that placement
+    back. The text is still a `str`, so `build_assay` and its signature are unchanged."""
+
+    placement: _Placement
+
+
 def _place_window(
     seq: str, assay: Any, cfg: Mapping[str, Any], search: Mapping[str, Any]
 ) -> tuple[tuple[int, int], list[tuple[int, int]]] | None:
     """Where one record's amplicon sits and which stretches are oligo sites, or None when
     this record can carry no product.
 
-    RECOMPUTED from the sequence, not read from the run's tables (2026-11-03, a change to
-    the interface the plan approved). Three things were tried: `calls.read_calls` drops the
+    A `_Window` returns the placement it carries (made on the whole record, see `_Window`).
+    Any other string is placed here, RECOMPUTED from the sequence, not read from the run's
+    tables (2026-11-03, a change to the interface the plan approved). Three things were
+    tried: `calls.read_calls` drops the
     amplicon and site columns on purpose, because carrying every column of a 2.7M-row
     table as dicts took 3.6 GB; the per-assay screens under `results/screened/` do hold
     them, but they are a cache keyed by archive and their `assay_id` column goes stale --
@@ -79,6 +93,8 @@ def _place_window(
     masked, which errs toward masking too much: a window must not be defined by sequence
     the assay measures.
     """
+    if isinstance(seq, _Window):
+        return seq.placement
     from assaywatch.match import find_sites, pair_spans
 
     pairs = [(assay.oligos.forward.matching_seq, assay.oligos.reverse.matching_seq)]
@@ -346,11 +362,47 @@ def reference_lookup(
     return look
 
 
-def _archive(retrieved: Path, assay: Any, wanted: set[str]) -> tuple[dict[str, str], dict[str, str]]:
+def _cut_window(seq: str, placed: _Placement, margin: int, buffer_bp: int) -> str:
+    """`seq` cut `margin` either side of the amplicon, with `placed` moved into the cut's
+    coordinates. Sites that cannot touch the cut, buffer included, are dropped."""
+    (start, end), sites = placed
+    lo, hi = max(0, start - margin), min(len(seq), end + margin)
+    window = _Window(seq[lo:hi])
+    window.placement = (
+        (start - lo, end - lo),
+        [(a - lo, b - lo) for a, b in sites if b - lo + buffer_bp > 0 and a - lo - buffer_bp < hi - lo],
+    )
+    return window
+
+
+def _archive(
+    retrieved: Path,
+    assay: Any,
+    wanted: set[str],
+    *,
+    cfg: Mapping[str, Any] | None = None,
+    opts: Options | None = None,
+    place: set[str] | None = None,
+) -> tuple[dict[str, str], dict[str, str]]:
     """The sequences and titles of one assay's retrieval group, keyed by unversioned
     accession, for the records in `wanted`. A window archive holds only the stretches
     around the sites, which is what the mask removes, so it is skipped with a warning --
-    the same rule `clustermaps` applies, for the same reason."""
+    the same rule `clustermaps` applies, for the same reason.
+
+    With `cfg` and `opts`, each record is placed here, while it is in hand, and only
+    `2 * flank_bp` either side of its amplicon is kept (`_Window`): `build_assay` reads no
+    further (`available_flank` is limited to `2 * flank_bp`, `flanked_region` to the
+    shape, at most that). Whole, the 19 largest assays held 2.9 to 3.5 GB of sequence at
+    once (#116). A record that carries no product is not kept; `build_assay` counts a
+    missing sequence as unplaced, the same as a record with no product.
+
+    `place` narrows which of `wanted` are placed and kept (default all of them): `build_assay`
+    places only evaluable, undiverged rows, and placing the rest on whole records is the
+    cost #116 is about. Titles still come from every record in `wanted`. `cfg` and `opts`
+    go together or not at all."""
+    if (cfg is None) != (opts is None):
+        raise ValueError("_archive: give both cfg and opts, or neither")
+    from assaywatch.clustermaps import search_params
     from assaywatch.fasta import read_fasta
     from assaywatch.groups import group_slug
 
@@ -358,6 +410,8 @@ def _archive(retrieved: Path, assay: Any, wanted: set[str]) -> tuple[dict[str, s
     titles: dict[str, str] = {}
     if assay.target.taxid is None:
         return seqs, titles
+    search = search_params(cfg) if cfg is not None else None
+    seen: set[str] = set()
     taxon = retrieved / str(assay.target.taxid)
     # `asm` is the genomes `assemblies.taxa` adds, cut to the loci with `windows.buffer_bp`
     # of flank. They are real records in the graph, and without them Yersinia yst read
@@ -374,8 +428,19 @@ def _archive(retrieved: Path, assay: Any, wanted: set[str]) -> tuple[dict[str, s
             continue
         for rid, seq in read_fasta(fasta):
             base = strip_version(rid)
-            if base in wanted and base not in seqs:
-                seqs[base] = seq.upper()
+            if base not in wanted or base in seen:
+                continue
+            seen.add(base)
+            seq = seq.upper()
+            if search is None:
+                seqs[base] = seq
+                continue
+            if place is not None and base not in place:
+                continue
+            placed = _place_window(seq, assay, cfg, search)
+            if placed is None:
+                continue
+            seqs[base] = _cut_window(seq, placed, 2 * opts.flank_bp, opts.mask_buffer_bp)
     titles = read_column(retrieved, "title", wanted, files=metas)
     return seqs, titles
 
@@ -469,6 +534,56 @@ def _dated_record_ids(
     return ids
 
 
+#: Run the stages before the per-assay loop in a child process (#116). False runs them in
+#: this process, the same code; the tests use it to compare the two and to patch them.
+_PRELOOP_IN_CHILD = True
+
+
+def _graph_records_and_taxonomy(
+    calls_path: Path,
+    assays: Mapping[str, Any],
+    retrieved: Path,
+    cfg: Mapping[str, Any],
+    today: date | None,
+) -> tuple[dict[str, list[GraphRecord]], Taxonomy | None]:
+    """Load the calls table and everything `graph_records` needs, and return only what the
+    loop reads: the records by assay and the taxonomy."""
+    from assaywatch.drift import graph_records
+    from assaywatch.report import assessment_inputs, load_calls_as_reported, read_dates
+
+    calls = load_calls_as_reported(calls_path, assays, cfg)
+    inputs = assessment_inputs(calls, assays, retrieved, cfg)
+    dates = read_dates(retrieved)
+    records = graph_records(calls, dates, cfg, today=today, inputs=inputs)
+    return records, inputs["taxonomy"]
+
+
+def _records_before_the_loop(
+    calls_path: Path,
+    assays: Mapping[str, Any],
+    retrieved: Path,
+    cfg: Mapping[str, Any],
+    today: date | None,
+) -> tuple[dict[str, list[GraphRecord]], Taxonomy | None]:
+    """`_graph_records_and_taxonomy`, in a child process.
+
+    WHY A PROCESS (profile on #116, Air, 2027-01-01). The calls table is about 2.8 GB of
+    small objects. `del` frees it inside Python's allocator but the memory is not given back
+    to the OS: 2.3 GB stayed resident under the whole loop, under the sequences the loop
+    reads, and the run peaked at 5.35 GB. Memory of a process that exits does go back. The
+    child peaks at the pre-loop stages' own size and the parent holds only the records
+    (about 0.5 GB on 2026-11-15) and the taxonomy. `spawn`, not `fork`, so the child starts
+    with no copy of the parent and no thread state inherited from it.
+    """
+    if not _PRELOOP_IN_CHILD:
+        return _graph_records_and_taxonomy(calls_path, assays, retrieved, cfg, today)
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")) as pool:
+        return pool.submit(_graph_records_and_taxonomy, calls_path, assays, retrieved, cfg, today).result()
+
+
 def build(
     calls_path: Path,
     registry: Path,
@@ -489,9 +604,7 @@ def build(
 
     Report-only: this returns a document and changes no status.
     """
-    from assaywatch.drift import graph_records
     from assaywatch.metadata import read_collection_years
-    from assaywatch.report import assessment_inputs, load_calls_as_reported, read_dates
     from assaywatch.validate import iter_files, load_assay
 
     opts = Options.from_config(cfg)
@@ -500,20 +613,13 @@ def build(
         a = load_assay(path)
         if a.status.value != "deprecated":
             assays[a.id] = a
-    calls = load_calls_as_reported(calls_path, assays, cfg)
-    inputs = assessment_inputs(calls, assays, retrieved, cfg)
-    dates = read_dates(retrieved)
     run_date = run_date or calls_path.parent.name
     if today is None:
         try:
             today = date.fromisoformat(run_date[:10])
         except ValueError:
             today = None
-    records = graph_records(calls, dates, cfg, today=today, inputs=inputs)
-    # The calls table is the largest thing this stage holds (3.17 GB peak on the 2026-11-01
-    # run) and nothing below reads it. Each assay's records go the same way once used.
-    taxonomy = inputs["taxonomy"]
-    del calls, inputs
+    records, taxonomy = _records_before_the_loop(calls_path, assays, retrieved, cfg, today)
     # Once for the run: this walks every `asm` archive. Null `report.collection_sidecar` is
     # the normal case today, and leaves only the assembly records' own dates. The ids asked
     # for are narrowed to the assays that draw from `asm` (`_dated_record_ids`), because
@@ -536,7 +642,8 @@ def build(
         if assay is None:
             continue
         wanted = {strip_version(r.record_id) for r in rows}
-        seqs, titles = _archive(retrieved, assay, wanted)
+        to_place = {strip_version(r.record_id) for r in rows if r.evaluable and not r.diverged}
+        seqs, titles = _archive(retrieved, assay, wanted, cfg=cfg, opts=opts, place=to_place)
         out[assay_id] = build_assay(
             assay,
             rows,
