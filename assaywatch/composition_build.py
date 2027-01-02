@@ -534,6 +534,56 @@ def _dated_record_ids(
     return ids
 
 
+#: Run the stages before the per-assay loop in a child process (#116). False runs them in
+#: this process, the same code; the tests use it to compare the two and to patch them.
+_PRELOOP_IN_CHILD = True
+
+
+def _graph_records_and_taxonomy(
+    calls_path: Path,
+    assays: Mapping[str, Any],
+    retrieved: Path,
+    cfg: Mapping[str, Any],
+    today: date | None,
+) -> tuple[dict[str, list[GraphRecord]], Taxonomy | None]:
+    """Load the calls table and everything `graph_records` needs, and return only what the
+    loop reads: the records by assay and the taxonomy."""
+    from assaywatch.drift import graph_records
+    from assaywatch.report import assessment_inputs, load_calls_as_reported, read_dates
+
+    calls = load_calls_as_reported(calls_path, assays, cfg)
+    inputs = assessment_inputs(calls, assays, retrieved, cfg)
+    dates = read_dates(retrieved)
+    records = graph_records(calls, dates, cfg, today=today, inputs=inputs)
+    return records, inputs["taxonomy"]
+
+
+def _records_before_the_loop(
+    calls_path: Path,
+    assays: Mapping[str, Any],
+    retrieved: Path,
+    cfg: Mapping[str, Any],
+    today: date | None,
+) -> tuple[dict[str, list[GraphRecord]], Taxonomy | None]:
+    """`_graph_records_and_taxonomy`, in a child process.
+
+    WHY A PROCESS (profile on #116, Air, 2027-01-01). The calls table is about 2.8 GB of
+    small objects. `del` frees it inside Python's allocator but the memory is not given back
+    to the OS: 2.3 GB stayed resident under the whole loop, under the sequences the loop
+    reads, and the run peaked at 5.35 GB. Memory of a process that exits does go back. The
+    child peaks at the pre-loop stages' own size and the parent holds only the records
+    (about 0.5 GB on 2026-11-15) and the taxonomy. `spawn`, not `fork`, so the child starts
+    with no copy of the parent and no thread state inherited from it.
+    """
+    if not _PRELOOP_IN_CHILD:
+        return _graph_records_and_taxonomy(calls_path, assays, retrieved, cfg, today)
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")) as pool:
+        return pool.submit(_graph_records_and_taxonomy, calls_path, assays, retrieved, cfg, today).result()
+
+
 def build(
     calls_path: Path,
     registry: Path,
@@ -554,9 +604,7 @@ def build(
 
     Report-only: this returns a document and changes no status.
     """
-    from assaywatch.drift import graph_records
     from assaywatch.metadata import read_collection_years
-    from assaywatch.report import assessment_inputs, load_calls_as_reported, read_dates
     from assaywatch.validate import iter_files, load_assay
 
     opts = Options.from_config(cfg)
@@ -565,20 +613,13 @@ def build(
         a = load_assay(path)
         if a.status.value != "deprecated":
             assays[a.id] = a
-    calls = load_calls_as_reported(calls_path, assays, cfg)
-    inputs = assessment_inputs(calls, assays, retrieved, cfg)
-    dates = read_dates(retrieved)
     run_date = run_date or calls_path.parent.name
     if today is None:
         try:
             today = date.fromisoformat(run_date[:10])
         except ValueError:
             today = None
-    records = graph_records(calls, dates, cfg, today=today, inputs=inputs)
-    # The calls table is the largest thing this stage holds (3.17 GB peak on the 2026-11-01
-    # run) and nothing below reads it. Each assay's records go the same way once used.
-    taxonomy = inputs["taxonomy"]
-    del calls, inputs
+    records, taxonomy = _records_before_the_loop(calls_path, assays, retrieved, cfg, today)
     # Once for the run: this walks every `asm` archive. Null `report.collection_sidecar` is
     # the normal case today, and leaves only the assembly records' own dates. The ids asked
     # for are narrowed to the assays that draw from `asm` (`_dated_record_ids`), because

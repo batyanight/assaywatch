@@ -174,6 +174,11 @@ class UnplacedTaxids(Exception):
         self.retrieved = retrieved
         super().__init__(f"{len(self.unplaced)} called taxids are not placed")
 
+    def __reduce__(self) -> tuple[type[UnplacedTaxids], tuple[tuple[Unplaced, ...], Path, Path, Path]]:
+        # `composition_build` raises this in a child process and the parent re-raises it:
+        # the default pickle would call `__init__` with the message alone and fail.
+        return (type(self), (self.unplaced, self.cache, self.topup, self.retrieved))
+
     @staticmethod
     def _group(rows: list[Unplaced], label: str) -> str:
         if not rows:

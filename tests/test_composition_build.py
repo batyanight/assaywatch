@@ -274,6 +274,9 @@ def test_the_calls_table_is_released_before_the_per_assay_loop(tmp_path, monkeyp
         alive_in_loop.append(held[0]() is not None)
         return real_build_assay(*args, **kwargs)
 
+    # The in-process path. With the split on, the table is never in this process at all
+    # (`test_the_parent_never_loads_the_calls_table`).
+    monkeypatch.setattr(composition_build, "_PRELOOP_IN_CHILD", False)
     monkeypatch.setattr(report, "load_calls_as_reported", load)
     monkeypatch.setattr(composition_build, "build_assay", build_assay)
     calls_path, reg, retrieved = _fixture(tmp_path)
@@ -592,3 +595,55 @@ def test_archive_places_only_the_records_asked_for_and_wants_cfg_with_opts(tmp_p
         _archive(retrieved, assay, set(ids), cfg=CFG)
     with pytest.raises(ValueError):
         _archive(retrieved, assay, set(ids), opts=opts)
+
+
+# ---- the pre-loop stages run in a child process (#116) ----
+
+
+def _composition_json_split(tmp_path: Path, name: str, in_child: bool) -> bytes:
+    from assaywatch import composition_build
+    from assaywatch.composition import write
+
+    (tmp_path / name).mkdir()
+    calls_path, reg, retrieved = _fixture(tmp_path / name, flank_len=2600, ragged=True)
+    with _patched(composition_build, "_PRELOOP_IN_CHILD", in_child):
+        out = build(calls_path, reg, retrieved, CFG, run_date="2026-01-01", today=date(2026, 1, 1))
+    write(out, tmp_path / name / "out")
+    return (tmp_path / name / "out" / "composition.json").read_bytes()
+
+
+def test_composition_json_is_byte_identical_with_the_pre_loop_in_a_child_or_in_process(tmp_path):
+    """The child sends the records and the taxonomy back over a pipe; what the loop builds
+    from them must not change by a byte."""
+    here = _composition_json_split(tmp_path, "here", in_child=False)
+    child = _composition_json_split(tmp_path, "child", in_child=True)
+    assert json.loads(here)["assays"]
+    assert child == here
+
+
+def test_the_parent_never_loads_the_calls_table(tmp_path, monkeypatch):
+    """The calls table's memory is freed inside Python's allocator but not given back to
+    the OS (profile on #116), so the parent must never hold it: the load happens in the
+    child, whose memory goes back when it exits."""
+    from assaywatch import report
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the calls table was loaded in the parent")
+
+    monkeypatch.setattr(report, "load_calls_as_reported", refuse)
+    calls_path, reg, retrieved = _fixture(tmp_path)
+    out = build(calls_path, reg, retrieved, CFG, run_date="2026-01-01", today=date(2026, 1, 1))
+    assert out.assays[ASSAY].clusters
+
+
+def test_an_unplaced_taxid_stop_survives_the_trip_back_from_the_child():
+    """The child raises `UnplacedTaxids`; the parent must get the same stop, fields and all,
+    for `main` to print it and exit 3."""
+    import pickle
+
+    from assaywatch.taxonomy import Unplaced, UnplacedTaxids
+
+    stop = UnplacedTaxids([Unplaced(5, 7, False)], Path("c"), Path("t"), Path("r"))
+    back = pickle.loads(pickle.dumps(stop))
+    assert isinstance(back, UnplacedTaxids)
+    assert back.message("composition") == stop.message("composition")
